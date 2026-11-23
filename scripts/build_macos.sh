@@ -56,6 +56,37 @@ require_flutter() {
   ensure_flutter_in_path || die "找不到 flutter（请先安装 Flutter 并加入 PATH）"
 }
 
+# super_clipboard → super_native_extensions 会用 Cargo 拉 GitHub 依赖。
+# 若全局配置了 url.git@github.com:.insteadOf https://github.com/，
+# Cargo 内置 SSH 客户端常鉴权失败。构建期间强制走 git CLI + 纯 HTTPS。
+prepare_rust_git_fetch() {
+  echo "==> 配置 Cargo Git 拉取（HTTPS + git CLI）…"
+  export CARGO_NET_GIT_FETCH_WITH_CLI=true
+
+  # 不改用户 ~/.gitconfig：用空的进程级 global，绕开 insteadOf HTTPS→SSH
+  local tmp_gitconfig
+  tmp_gitconfig="$(mktemp "${TMPDIR:-/tmp}/gitconfig.XXXXXX")"
+  : >"$tmp_gitconfig"
+  export GIT_CONFIG_GLOBAL="$tmp_gitconfig"
+  # shellcheck disable=SC2064
+  trap "rm -f '$tmp_gitconfig'" EXIT
+
+  # 清掉上次半拉失败的 mime_guess 缓存，避免 revision not found 假阳性
+  if [[ -d "${HOME}/.cargo/git" ]]; then
+    local path
+    while IFS= read -r path; do
+      [[ -n "$path" ]] || continue
+      echo "    清除损坏缓存: $path"
+      rm -rf "$path"
+    done < <(find "${HOME}/.cargo/git" -maxdepth 2 -type d -name 'mime_guess-*' 2>/dev/null || true)
+  fi
+
+  need_cmd rustup
+  need_cmd cargo
+  # macOS universal（arm64 + x86_64）Release 需要这两个 target
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+}
+
 read_pubspec_version() {
   local line name build
   line="$(grep -E '^version:' "${ROOT_DIR}/pubspec.yaml" | head -n1 | awk '{print $2}')"
@@ -125,6 +156,7 @@ main() {
   [[ "$(uname -s)" == "Darwin" ]] || die "只能在 macOS 上打包 macOS 客户端"
   require_flutter
   need_cmd hdiutil
+  prepare_rust_git_fetch
   cd "$ROOT_DIR"
 
   local pub_name pub_build
