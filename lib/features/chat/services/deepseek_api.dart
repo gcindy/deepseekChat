@@ -19,6 +19,7 @@ class ChatStreamChunk {
     this.sources,
     this.citations,
     this.serverToolCalls,
+    this.title,
   });
 
   final String? contentDelta;
@@ -37,6 +38,9 @@ class ChatStreamChunk {
 
   /// Final `server_tool_calls` for persistence / multi-turn echo.
   final List<Map<String, dynamic>>? serverToolCalls;
+
+  /// Conversation title from `title.enabled` (last chunk only).
+  final String? title;
 
   bool get isDone => finishReason != null;
   bool get hasText =>
@@ -167,6 +171,7 @@ class DeepSeekApi {
     required bool deepThink,
     bool webSearch = false,
     bool readUrl = false,
+    bool enableTitle = false,
     ChatMessage? prefixAssistant,
     CancelToken? cancelToken,
   }) async* {
@@ -213,6 +218,12 @@ class DeepSeekApi {
       'messages': payloadMessages,
       'stream': true,
     };
+
+    // Native conversation title — only on the first turn (caller-gated).
+    // Incompatible with chat-prefix continuation; title is not billed.
+    if (enableTitle && !usePrefix) {
+      body['title'] = {'enabled': true};
+    }
 
     if (useWebTools) {
       // Official Chat Completions 联网工具：服务端自动搜索 / 阅读链接，客户端无需执行 tool。
@@ -301,6 +312,7 @@ class DeepSeekApi {
 
           final content = delta['content'] as String?;
           final reasoning = delta['reasoning_content'] as String?;
+          final title = delta['title'] as String?;
 
           SearchActivity? activity;
           List<WebSource>? liveSources;
@@ -371,7 +383,8 @@ class DeepSeekApi {
               activity != null ||
               (finalSources != null && finalSources.isNotEmpty) ||
               (citations != null && citations.isNotEmpty) ||
-              (toolCalls != null && toolCalls.isNotEmpty)) {
+              (toolCalls != null && toolCalls.isNotEmpty) ||
+              (title != null && title.isNotEmpty)) {
             yield ChatStreamChunk(
               contentDelta: content,
               reasoningDelta: reasoning,
@@ -380,12 +393,10 @@ class DeepSeekApi {
               sources: finalSources,
               citations: citations,
               serverToolCalls: toolCalls,
+              title: title,
             );
           }
-
-          if (finish != null) {
-            return;
-          }
+          // Keep reading until [DONE]: title may trail the finish_reason chunk.
         } on DeepSeekApiException {
           rethrow;
         } on FormatException {

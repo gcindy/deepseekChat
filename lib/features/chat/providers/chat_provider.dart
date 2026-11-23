@@ -198,7 +198,11 @@ class ChatNotifier extends Notifier<ChatState> {
     if (title.isEmpty) return;
     final sessions = state.sessions.map((session) {
       if (session.id != id) return session;
-      return session.copyWith(title: title, updatedAt: DateTime.now());
+      return session.copyWith(
+        title: title,
+        titleLocked: true,
+        updatedAt: DateTime.now(),
+      );
     }).toList();
     state = state.copyWith(sessions: _sortSessions(sessions));
     _persist(immediate: true);
@@ -356,13 +360,10 @@ class ChatNotifier extends Notifier<ChatState> {
       readUrl: _readUrlForCurrent,
     );
 
-    final titleSource = text.isNotEmpty
-        ? text
-        : (attachments.isNotEmpty ? attachments.first.name : '新对话');
-    final title = session.title == '新对话'
-        ? (titleSource.length > 24
-              ? '${titleSource.substring(0, 24)}…'
-              : titleSource)
+    // Provisional title from the first user turn; model title may replace it.
+    final requestAutoTitle = !session.titleLocked;
+    final title = requestAutoTitle
+        ? _provisionalTitle(text, attachments)
         : session.title;
 
     final history = [
@@ -388,6 +389,7 @@ class ChatNotifier extends Notifier<ChatState> {
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
       readUrl: _readUrlForCurrent,
+      enableTitle: requestAutoTitle,
     );
   }
 
@@ -498,6 +500,7 @@ class ChatNotifier extends Notifier<ChatState> {
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
       readUrl: _readUrlForCurrent,
+      enableTitle: !session.titleLocked,
     );
   }
 
@@ -561,6 +564,7 @@ class ChatNotifier extends Notifier<ChatState> {
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
       readUrl: _readUrlForCurrent,
+      enableTitle: !session.titleLocked,
     );
   }
 
@@ -621,6 +625,7 @@ class ChatNotifier extends Notifier<ChatState> {
       messages: cloned,
       activeLeafId: cloned.isEmpty ? null : cloned.last.id,
       groupId: session.groupId,
+      titleLocked: true,
     );
 
     state = state.copyWith(
@@ -703,6 +708,7 @@ class ChatNotifier extends Notifier<ChatState> {
     required bool webSearch,
     required bool readUrl,
     bool resume = false,
+    bool enableTitle = false,
     int attempt = 0,
   }) async {
     final api = ref.read(deepSeekApiProvider);
@@ -773,6 +779,7 @@ class ChatNotifier extends Notifier<ChatState> {
     }
 
     String? finishReason;
+    String? generatedTitle;
 
     try {
       final stream = api.streamChat(
@@ -781,6 +788,7 @@ class ChatNotifier extends Notifier<ChatState> {
         deepThink: deepThink,
         webSearch: webSearch,
         readUrl: readUrl,
+        enableTitle: enableTitle && !resume,
         prefixAssistant: prefixAssistant,
         cancelToken: _cancelToken,
       );
@@ -813,6 +821,9 @@ class ChatNotifier extends Notifier<ChatState> {
           if (fromCalls.isNotEmpty) {
             sources = fromCalls;
           }
+        }
+        if (chunk.title != null && chunk.title!.trim().isNotEmpty) {
+          generatedTitle = chunk.title!.trim();
         }
         if (chunk.finishReason != null) {
           finishReason = chunk.finishReason;
@@ -847,6 +858,7 @@ class ChatNotifier extends Notifier<ChatState> {
           webSearch: webSearch,
           readUrl: readUrl,
           resume: true,
+          enableTitle: enableTitle,
           attempt: attempt + 1,
         );
         return;
@@ -866,6 +878,9 @@ class ChatNotifier extends Notifier<ChatState> {
           status: MessageStatus.completed,
           persistImmediate: true,
         );
+        if (enableTitle) {
+          _finalizeSessionTitle(sessionId, generatedTitle);
+        }
       }
       state = state.copyWith(isGenerating: false, isResuming: false);
       _persist(immediate: true);
@@ -905,6 +920,7 @@ class ChatNotifier extends Notifier<ChatState> {
           webSearch: webSearch,
           readUrl: readUrl,
           resume: true,
+          enableTitle: enableTitle,
           attempt: attempt + 1,
         );
         return;
@@ -1036,6 +1052,39 @@ class ChatNotifier extends Notifier<ChatState> {
       isGenerating: isGenerating,
     );
     _persist(immediate: persistImmediate);
+  }
+
+  /// Fallback sidebar title from the first user turn (before model title).
+  static String _provisionalTitle(
+    String text,
+    List<ChatAttachment> attachments,
+  ) {
+    final source = text.isNotEmpty
+        ? text
+        : (attachments.isNotEmpty ? attachments.first.name : '新对话');
+    final singleLine = source.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (singleLine.isEmpty) return '新对话';
+    return singleLine.length > 24
+        ? '${singleLine.substring(0, 24)}…'
+        : singleLine;
+  }
+
+  /// Apply model title when present, then lock so later turns skip `title.enabled`.
+  void _finalizeSessionTitle(String sessionId, String? generatedTitle) {
+    final cleaned = generatedTitle?.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final sessions = state.sessions.map((session) {
+      if (session.id != sessionId) return session;
+      if (session.titleLocked) return session;
+      final nextTitle = (cleaned != null && cleaned.isNotEmpty)
+          ? (cleaned.length > 40 ? '${cleaned.substring(0, 40)}…' : cleaned)
+          : session.title;
+      return session.copyWith(
+        title: nextTitle,
+        titleLocked: true,
+        updatedAt: DateTime.now(),
+      );
+    }).toList();
+    state = state.copyWith(sessions: _sortSessions(sessions));
   }
 
   void _persist({bool immediate = false}) {

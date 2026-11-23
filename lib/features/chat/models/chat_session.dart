@@ -11,6 +11,7 @@ class ChatSession {
     this.activeLeafId,
     this.pinned = false,
     this.groupId,
+    this.titleLocked = false,
   });
 
   final String id;
@@ -29,6 +30,11 @@ class ChatSession {
   /// Optional folder id (ChatGPT / 元宝 style grouping).
   final String? groupId;
 
+  /// When false, the next first-turn completion may request a model title
+  /// (`title.enabled`) and overwrite the provisional title. Set true after
+  /// auto-title / fallback / manual rename.
+  final bool titleLocked;
+
   bool get isEmpty => messages.isEmpty;
 
   /// Visible transcript for the active branch (root → leaf).
@@ -46,6 +52,7 @@ class ChatSession {
     String? activeLeafId,
     bool? pinned,
     String? groupId,
+    bool? titleLocked,
     bool clearGroup = false,
     bool clearActiveLeaf = false,
   }) {
@@ -60,6 +67,7 @@ class ChatSession {
           : (activeLeafId ?? this.activeLeafId),
       pinned: pinned ?? this.pinned,
       groupId: clearGroup ? null : (groupId ?? this.groupId),
+      titleLocked: titleLocked ?? this.titleLocked,
     );
   }
 
@@ -71,6 +79,7 @@ class ChatSession {
         'messages': messages.map((m) => m.toJson()).toList(),
         'activeLeafId': activeLeafId,
         'pinned': pinned,
+        'titleLocked': titleLocked,
         if (groupId != null) 'groupId': groupId,
       };
 
@@ -97,6 +106,10 @@ class ChatSession {
       activeLeafId: leaf,
       pinned: json['pinned'] as bool? ?? false,
       groupId: json['groupId'] as String?,
+      // Legacy: lock used/titled sessions; keep empty「新对话」unlocked for auto-title.
+      titleLocked: json['titleLocked'] as bool? ??
+          (messages.isNotEmpty ||
+              (json['title'] as String? ?? '新对话') != '新对话'),
     );
   }
 }
