@@ -24,6 +24,17 @@ abstract final class ApiConstants {
   static const String ttsPath = '/v1/tools/tts';
   static const String ttsVoiceId = 'stella';
 
+  /// Beta Chat Completions host for [prefix] continuation.
+  ///
+  /// DeepSeek requires `base_url=…/beta` when the last assistant message
+  /// sets `"prefix": true`. Custom [baseUrl] values get `/beta` appended
+  /// unless they already end with it.
+  static String get betaChatCompletionsUrl {
+    final root = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final betaRoot = root.endsWith('/beta') ? root : '$root/beta';
+    return '$betaRoot$chatCompletionsPath';
+  }
+
   /// Platform account auth.
   static const String platformLoginPath = '/auth-api/v0/users/login';
   static const String platformLoginBySmsPath =

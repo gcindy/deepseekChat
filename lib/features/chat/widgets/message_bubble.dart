@@ -275,8 +275,11 @@ class _AssistantBubble extends ConsumerWidget {
         message.reasoningContent!.isNotEmpty;
     final activity = message.searchActivity;
     final searching = showCursor && (activity?.inProgress ?? false);
+    final isResuming =
+        ref.watch(chatProvider.select((s) => s.isResuming));
     final statusLabel = showCursor
-        ? (activity?.label ?? 'DeepSeek 正在输入…')
+        ? (activity?.label ??
+            (isResuming ? '正在从断点续传…' : 'DeepSeek 正在输入…'))
         : 'DeepSeek';
 
     return Align(

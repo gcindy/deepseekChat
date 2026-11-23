@@ -13,11 +13,13 @@ import '../models/message_tree.dart';
 import '../models/web_search.dart';
 import '../services/deepseek_api.dart';
 import '../services/session_repository.dart';
+import '../services/stream_resume.dart';
 import 'attachment_provider.dart';
 import 'composer_provider.dart';
 import 'settings_provider.dart';
 
 const _uuid = Uuid();
+const _maxStreamRetries = 2;
 
 class ChatState {
   const ChatState({
@@ -25,6 +27,7 @@ class ChatState {
     this.groups = const [],
     this.activeSessionId,
     this.isGenerating = false,
+    this.isResuming = false,
     this.jumpToMessageId,
   });
 
@@ -32,6 +35,9 @@ class ChatState {
   final List<ChatGroup> groups;
   final String? activeSessionId;
   final bool isGenerating;
+
+  /// True while recovering an interrupted stream (UI hint).
+  final bool isResuming;
 
   /// One-shot scroll target for the message outline navigator.
   final String? jumpToMessageId;
@@ -57,6 +63,7 @@ class ChatState {
     List<ChatGroup>? groups,
     String? activeSessionId,
     bool? isGenerating,
+    bool? isResuming,
     String? jumpToMessageId,
     bool clearActive = false,
     bool clearJumpToMessage = false,
@@ -68,6 +75,7 @@ class ChatState {
           ? null
           : (activeSessionId ?? this.activeSessionId),
       isGenerating: isGenerating ?? this.isGenerating,
+      isResuming: isResuming ?? this.isResuming,
       jumpToMessageId: clearJumpToMessage
           ? null
           : (jumpToMessageId ?? this.jumpToMessageId),
@@ -80,58 +88,70 @@ class ChatNotifier extends Notifier<ChatState> {
   bool _deepThinkForCurrent = false;
   bool _webSearchForCurrent = false;
   bool _readUrlForCurrent = false;
+  bool _userStopped = false;
+  bool _resumeScheduled = false;
   Timer? _persistTimer;
 
   @override
   ChatState build() {
     ref.onDispose(() {
+      // Soft-cancel only: keep MessageStatus.streaming in Hive so relaunch
+      // can resume via chat-prefix continuation.
       _cancelToken?.cancel('disposed');
       _persistTimer?.cancel();
     });
 
     final cached = SessionRepository.load();
+    late final ChatState initial;
     if (cached.sessions.isNotEmpty) {
-      return ChatState(
+      initial = ChatState(
         sessions: _sortSessions(cached.sessions),
         groups: cached.groups,
         activeSessionId: cached.activeSessionId,
       );
+    } else {
+      final now = DateTime.now();
+      final session = ChatSession(
+        id: _uuid.v4(),
+        title: '新对话',
+        createdAt: now,
+        updatedAt: now,
+      );
+      initial = ChatState(
+        sessions: [session],
+        groups: cached.groups,
+        activeSessionId: session.id,
+      );
+      // Persist the first empty session so relaunch keeps the same id.
+      unawaited(
+        SessionRepository.save(
+          sessions: initial.sessions,
+          groups: initial.groups,
+          activeSessionId: initial.activeSessionId,
+        ),
+      );
     }
 
-    final now = DateTime.now();
-    final session = ChatSession(
-      id: _uuid.v4(),
-      title: '新对话',
-      createdAt: now,
-      updatedAt: now,
-    );
-    final initial = ChatState(
-      sessions: [session],
-      groups: cached.groups,
-      activeSessionId: session.id,
-    );
-    // Persist the first empty session so relaunch keeps the same id.
-    unawaited(
-      SessionRepository.save(
-        sessions: initial.sessions,
-        groups: initial.groups,
-        activeSessionId: initial.activeSessionId,
-      ),
-    );
+    // After the first frame, pick up any interrupted stream.
+    if (!_resumeScheduled) {
+      _resumeScheduled = true;
+      Future.microtask(_tryResumeActiveStream);
+    }
     return initial;
   }
 
   void selectSession(String id) {
     if (state.isGenerating) {
-      stopGeneration();
+      _parkGeneration();
     }
     state = state.copyWith(activeSessionId: id);
     _persist(immediate: true);
+    unawaited(_tryResumeActiveStream());
   }
 
   void createSession({String? groupId}) {
     if (state.isGenerating) {
-      stopGeneration();
+      _parkGeneration();
     }
     final now = DateTime.now();
     final resolvedGroupId =
@@ -154,7 +174,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
   void deleteSession(String id) {
     if (state.activeSessionId == id && state.isGenerating) {
-      stopGeneration();
+      _parkGeneration();
     }
     final remaining = state.sessions
         .where((session) => session.id != id)
@@ -168,6 +188,7 @@ class ChatNotifier extends Notifier<ChatState> {
       groups: state.groups,
       activeSessionId: nextActive,
       isGenerating: state.activeSessionId == id ? false : state.isGenerating,
+      isResuming: state.activeSessionId == id ? false : state.isResuming,
     );
     _persist(immediate: true);
   }
@@ -330,6 +351,9 @@ class ChatNotifier extends Notifier<ChatState> {
       content: '',
       createdAt: now,
       status: MessageStatus.streaming,
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
 
     final titleSource = text.isNotEmpty
@@ -441,6 +465,9 @@ class ChatNotifier extends Notifier<ChatState> {
       content: '',
       createdAt: DateTime.now(),
       status: MessageStatus.streaming,
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
 
     var allMessages = [...session.messages];
@@ -509,6 +536,9 @@ class ChatNotifier extends Notifier<ChatState> {
       content: '',
       createdAt: now,
       status: MessageStatus.streaming,
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
 
     final allMessages = [...session.messages, userMessage, assistantMessage];
@@ -601,31 +631,67 @@ class ChatNotifier extends Notifier<ChatState> {
     return forked.id;
   }
 
+  /// Explicit user stop — mark cancelled so we do not auto-resume.
   void stopGeneration() {
+    _userStopped = true;
     _cancelToken?.cancel('user_stopped');
     _cancelToken = null;
 
     final session = state.activeSession;
     if (session == null) {
-      state = state.copyWith(isGenerating: false);
+      state = state.copyWith(isGenerating: false, isResuming: false);
       return;
     }
 
     final messages = session.messages.map((m) {
-      if (m.isStreaming) {
-        return m.copyWith(
-          status: m.content.isEmpty && (m.reasoningContent ?? '').isEmpty
-              ? MessageStatus.cancelled
-              : MessageStatus.cancelled,
-        );
-      }
-      return m;
+      if (!m.isStreaming) return m;
+      return m.copyWith(status: MessageStatus.cancelled);
     }).toList();
 
     _replaceSession(
       session.copyWith(messages: messages, updatedAt: DateTime.now()),
       isGenerating: false,
       persistImmediate: true,
+    );
+    state = state.copyWith(isResuming: false);
+  }
+
+  /// Soft interrupt (session switch / dispose): keep streaming checkpoint.
+  void _parkGeneration() {
+    _userStopped = false;
+    _cancelToken?.cancel('parked');
+    _cancelToken = null;
+    state = state.copyWith(isGenerating: false, isResuming: false);
+    _persist(immediate: true);
+  }
+
+  /// Resume the active session's interrupted assistant stream, if any.
+  Future<void> _tryResumeActiveStream() async {
+    if (state.isGenerating) return;
+    final session = state.activeSession;
+    if (session == null) return;
+
+    final assistant =
+        StreamResume.findResumableAssistant(session.visibleMessages);
+    if (assistant == null) return;
+
+    final parent = MessageTree.byId(session.messages, assistant.parentId);
+    if (parent == null) return;
+
+    final history = MessageTree.pathToLeaf(session.messages, parent.id);
+    _deepThinkForCurrent = assistant.deepThink;
+    _webSearchForCurrent = assistant.webSearch;
+    _readUrlForCurrent = assistant.readUrl;
+
+    state = state.copyWith(isGenerating: true, isResuming: true);
+    await _streamAssistant(
+      sessionId: session.id,
+      assistantId: assistant.id,
+      history: history,
+      deepThink: assistant.deepThink,
+      webSearch: assistant.webSearch,
+      readUrl: assistant.readUrl,
+      resume: true,
     );
   }
 
@@ -636,10 +702,26 @@ class ChatNotifier extends Notifier<ChatState> {
     required bool deepThink,
     required bool webSearch,
     required bool readUrl,
+    bool resume = false,
+    int attempt = 0,
   }) async {
     final api = ref.read(deepSeekApiProvider);
     final apiKey = ref.read(settingsProvider).resolvedApiKey;
     _cancelToken = CancelToken();
+    _userStopped = false;
+    state = state.copyWith(isResuming: resume);
+
+    // Seed from the persisted checkpoint when resuming.
+    ChatMessage? checkpoint;
+    for (final session in state.sessions) {
+      if (session.id != sessionId) continue;
+      checkpoint = MessageTree.byId(session.messages, assistantId);
+      break;
+    }
+
+    final mode = resume && checkpoint != null
+        ? StreamResume.modeFor(checkpoint)
+        : StreamResumeMode.fresh;
 
     var content = '';
     var reasoning = '';
@@ -647,6 +729,50 @@ class ChatNotifier extends Notifier<ChatState> {
     var citations = <UrlCitation>[];
     List<Map<String, dynamic>>? serverToolCalls;
     SearchActivity? searchActivity;
+    ChatMessage? prefixAssistant;
+
+    switch (mode) {
+      case StreamResumeMode.prefixContinue:
+        content = checkpoint!.content;
+        reasoning = checkpoint.reasoningContent ?? '';
+        sources = [...checkpoint.sources];
+        citations = [...checkpoint.citations];
+        serverToolCalls = checkpoint.serverToolCalls;
+        searchActivity = checkpoint.searchActivity;
+        prefixAssistant = checkpoint;
+      case StreamResumeMode.restartSameTurn:
+        // Web-tool replies cannot be prefixed — clear and resend the turn.
+        content = '';
+        reasoning = '';
+        sources = const [];
+        citations = const [];
+        serverToolCalls = null;
+        searchActivity = null;
+        _patchAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          content: '',
+          reasoning: null,
+          sources: const [],
+          citations: const [],
+          clearServerToolCalls: true,
+          clearSearchActivity: true,
+          clearReasoning: true,
+          status: MessageStatus.streaming,
+          persistImmediate: true,
+        );
+      case StreamResumeMode.fresh:
+        if (resume && checkpoint != null) {
+          content = checkpoint.content;
+          reasoning = checkpoint.reasoningContent ?? '';
+          sources = [...checkpoint.sources];
+          citations = [...checkpoint.citations];
+          serverToolCalls = checkpoint.serverToolCalls;
+          searchActivity = checkpoint.searchActivity;
+        }
+    }
+
+    String? finishReason;
 
     try {
       final stream = api.streamChat(
@@ -655,6 +781,7 @@ class ChatNotifier extends Notifier<ChatState> {
         deepThink: deepThink,
         webSearch: webSearch,
         readUrl: readUrl,
+        prefixAssistant: prefixAssistant,
         cancelToken: _cancelToken,
       );
 
@@ -687,6 +814,9 @@ class ChatNotifier extends Notifier<ChatState> {
             sources = fromCalls;
           }
         }
+        if (chunk.finishReason != null) {
+          finishReason = chunk.finishReason;
+        }
 
         _patchAssistant(
           sessionId: sessionId,
@@ -701,7 +831,29 @@ class ChatNotifier extends Notifier<ChatState> {
         );
       }
 
-      if (state.activeSessionId == sessionId) {
+      // Truncated by max_tokens — one Beta prefix continuation.
+      if (finishReason == 'length' &&
+          attempt < _maxStreamRetries &&
+          !_userStopped &&
+          state.activeSessionId == sessionId &&
+          (content.isNotEmpty || reasoning.isNotEmpty) &&
+          !webSearch &&
+          !readUrl) {
+        await _streamAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          history: history,
+          deepThink: deepThink,
+          webSearch: webSearch,
+          readUrl: readUrl,
+          resume: true,
+          attempt: attempt + 1,
+        );
+        return;
+      }
+
+      // Switched away mid-stream: leave checkpoint as streaming for later.
+      if (state.activeSessionId == sessionId && !_userStopped) {
         _patchAssistant(
           sessionId: sessionId,
           assistantId: assistantId,
@@ -715,15 +867,49 @@ class ChatNotifier extends Notifier<ChatState> {
           persistImmediate: true,
         );
       }
-      state = state.copyWith(isGenerating: false);
+      state = state.copyWith(isGenerating: false, isResuming: false);
       _persist(immediate: true);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e) || e.type == DioExceptionType.cancel) {
-        // stopGeneration already updated status.
-        state = state.copyWith(isGenerating: false);
+        // User stop already marked cancelled; park/dispose keeps streaming.
+        state = state.copyWith(isGenerating: false, isResuming: false);
         _persist(immediate: true);
         return;
       }
+
+      // Network blip — auto-resume from checkpoint a few times.
+      if (attempt < _maxStreamRetries && !_userStopped) {
+        _patchAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          content: content,
+          reasoning: reasoning.isEmpty ? null : reasoning,
+          sources: sources,
+          citations: citations,
+          serverToolCalls: serverToolCalls,
+          searchActivity: searchActivity,
+          status: MessageStatus.streaming,
+          persistImmediate: true,
+        );
+        await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+        if (_userStopped || state.activeSessionId != sessionId) {
+          state = state.copyWith(isGenerating: false, isResuming: false);
+          _persist(immediate: true);
+          return;
+        }
+        await _streamAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          history: history,
+          deepThink: deepThink,
+          webSearch: webSearch,
+          readUrl: readUrl,
+          resume: true,
+          attempt: attempt + 1,
+        );
+        return;
+      }
+
       _failAssistant(
         sessionId: sessionId,
         assistantId: assistantId,
@@ -761,8 +947,8 @@ class ChatNotifier extends Notifier<ChatState> {
       );
     } finally {
       _cancelToken = null;
-      if (state.isGenerating) {
-        state = state.copyWith(isGenerating: false);
+      if (state.isGenerating || state.isResuming) {
+        state = state.copyWith(isGenerating: false, isResuming: false);
         _persist(immediate: true);
       }
     }
@@ -792,7 +978,7 @@ class ChatNotifier extends Notifier<ChatState> {
       errorMessage: message,
       persistImmediate: true,
     );
-    state = state.copyWith(isGenerating: false);
+    state = state.copyWith(isGenerating: false, isResuming: false);
   }
 
   void _patchAssistant({
@@ -806,6 +992,9 @@ class ChatNotifier extends Notifier<ChatState> {
     List<UrlCitation>? citations,
     List<Map<String, dynamic>>? serverToolCalls,
     SearchActivity? searchActivity,
+    bool clearServerToolCalls = false,
+    bool clearSearchActivity = false,
+    bool clearReasoning = false,
     bool persistImmediate = false,
   }) {
     final sessions = state.sessions.map((session) {
@@ -822,6 +1011,9 @@ class ChatNotifier extends Notifier<ChatState> {
           status: status,
           errorMessage: errorMessage,
           clearError: errorMessage == null && status != MessageStatus.error,
+          clearServerToolCalls: clearServerToolCalls,
+          clearSearchActivity: clearSearchActivity,
+          clearReasoning: clearReasoning,
         );
       }).toList();
       return session.copyWith(messages: messages, updatedAt: DateTime.now());

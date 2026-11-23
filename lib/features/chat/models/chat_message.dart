@@ -35,6 +35,9 @@ class ChatMessage {
     this.citations = const [],
     this.serverToolCalls,
     this.searchActivity,
+    this.deepThink = false,
+    this.webSearch = false,
+    this.readUrl = false,
   });
 
   final String id;
@@ -68,6 +71,11 @@ class ChatMessage {
   /// Live search / fetch status while streaming (may persist last label).
   final SearchActivity? searchActivity;
 
+  /// Generation flags captured at stream start (needed for resume).
+  final bool deepThink;
+  final bool webSearch;
+  final bool readUrl;
+
   bool get isUser => role == ChatRole.user;
   bool get isAssistant => role == ChatRole.assistant;
   bool get isStreaming => status == MessageStatus.streaming;
@@ -91,10 +99,14 @@ class ChatMessage {
     List<UrlCitation>? citations,
     List<Map<String, dynamic>>? serverToolCalls,
     SearchActivity? searchActivity,
+    bool? deepThink,
+    bool? webSearch,
+    bool? readUrl,
     bool clearError = false,
     bool clearParent = false,
     bool clearSearchActivity = false,
     bool clearServerToolCalls = false,
+    bool clearReasoning = false,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -104,7 +116,9 @@ class ChatMessage {
       createdAt: createdAt ?? this.createdAt,
       status: status ?? this.status,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
-      reasoningContent: reasoningContent ?? this.reasoningContent,
+      reasoningContent: clearReasoning
+          ? null
+          : (reasoningContent ?? this.reasoningContent),
       attachments: attachments ?? this.attachments,
       sources: sources ?? this.sources,
       citations: citations ?? this.citations,
@@ -114,11 +128,17 @@ class ChatMessage {
       searchActivity: clearSearchActivity
           ? null
           : (searchActivity ?? this.searchActivity),
+      deepThink: deepThink ?? this.deepThink,
+      webSearch: webSearch ?? this.webSearch,
+      readUrl: readUrl ?? this.readUrl,
     );
   }
 
   /// OpenAI / DeepSeek chat message payload (string or multimodal parts).
-  Map<String, dynamic> toApiJson() {
+  ///
+  /// When [asPrefix] is true, marks this assistant message for Beta
+  /// chat-prefix continuation (`prefix: true`).
+  Map<String, dynamic> toApiJson({bool asPrefix = false}) {
     final Map<String, dynamic> payload;
     if (!hasAttachments) {
       payload = {
@@ -157,6 +177,12 @@ class ChatMessage {
       if (serverToolCalls != null && serverToolCalls!.isNotEmpty) {
         payload['server_tool_calls'] = serverToolCalls;
       }
+      if (asPrefix) {
+        payload['prefix'] = true;
+        // Prefix completion requires an assistant content field (may be empty
+        // when only reasoning_content has been streamed so far).
+        payload.putIfAbsent('content', () => content);
+      }
     }
 
     return payload;
@@ -176,6 +202,9 @@ class ChatMessage {
         'citations': citations.map((c) => c.toJson()).toList(),
         if (serverToolCalls != null) 'serverToolCalls': serverToolCalls,
         if (searchActivity != null) 'searchActivity': searchActivity!.toJson(),
+        'deepThink': deepThink,
+        'webSearch': webSearch,
+        'readUrl': readUrl,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -216,6 +245,9 @@ class ChatMessage {
           .toList(),
       serverToolCalls: toolCalls,
       searchActivity: activity,
+      deepThink: json['deepThink'] as bool? ?? false,
+      webSearch: json['webSearch'] as bool? ?? false,
+      readUrl: json['readUrl'] as bool? ?? false,
     );
   }
 }

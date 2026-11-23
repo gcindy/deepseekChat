@@ -84,14 +84,13 @@ abstract final class SessionRepository {
     }
   }
 
-  /// Interrupted streams should not stay "streaming" after relaunch.
+  /// Keep interrupted streams as [MessageStatus.streaming] so relaunch can
+  /// resume via chat-prefix continuation. Only normalize orphan `pending`.
   static ChatSession _normalizeSession(ChatSession session) {
     final messages = session.messages.map((m) {
-      if (m.status != MessageStatus.streaming &&
-          m.status != MessageStatus.pending) {
-        return m;
-      }
-      return m.copyWith(status: MessageStatus.cancelled, clearError: true);
+      if (m.status != MessageStatus.pending) return m;
+      // Pending without an in-flight request → treat as resumable stream.
+      return m.copyWith(status: MessageStatus.streaming, clearError: true);
     }).toList();
 
     final leaf = MessageTree.resolveLeafId(messages, session.activeLeafId);

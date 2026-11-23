@@ -156,22 +156,34 @@ class DeepSeekApi {
   /// (`deepseek_web_search` / `deepseek_read_url`). With [webSearch] +
   /// [deepThink], the model runs 深度思考搜索. File / vision parts also
   /// require [ApiConstants.modelFlash].
+  ///
+  /// Pass [prefixAssistant] (partial assistant turn) to continue via DeepSeek
+  /// Beta chat-prefix completion. The stream then yields **only the new
+  /// suffix** — callers must append to the existing checkpoint. Web-tool
+  /// replies cannot use prefix (API 400); omit [prefixAssistant] and resend.
   Stream<ChatStreamChunk> streamChat({
     required String apiKey,
     required List<ChatMessage> messages,
     required bool deepThink,
     bool webSearch = false,
     bool readUrl = false,
+    ChatMessage? prefixAssistant,
     CancelToken? cancelToken,
   }) async* {
     if (apiKey.trim().isEmpty) {
       throw DeepSeekApiException('请先配置 DeepSeek API Key');
     }
 
-    final hasFiles = messages.any((m) => m.hasAttachments);
-    final useWebTools = webSearch || readUrl;
+    final usePrefix = prefixAssistant != null &&
+        prefixAssistant.isAssistant &&
+        (prefixAssistant.content.trim().isNotEmpty ||
+            (prefixAssistant.reasoningContent?.trim().isNotEmpty ?? false));
+
+    final hasFiles = messages.any((m) => m.hasAttachments) ||
+        (prefixAssistant?.hasAttachments ?? false);
+    final useWebTools = (webSearch || readUrl) && !usePrefix;
     final String model;
-    if (hasFiles || useWebTools) {
+    if (hasFiles || webSearch || readUrl) {
       model = ApiConstants.modelFlash;
     } else if (deepThink) {
       model = ApiConstants.modelReasoner;
@@ -179,19 +191,22 @@ class DeepSeekApi {
       model = ApiConstants.modelChat;
     }
 
+    bool includeInPayload(ChatMessage m) {
+      if (m.role == ChatRole.system) return false;
+      if (m.status == MessageStatus.error) return false;
+      return m.content.trim().isNotEmpty ||
+          (m.reasoningContent?.trim().isNotEmpty ?? false) ||
+          m.hasAttachments ||
+          (m.serverToolCalls != null && m.serverToolCalls!.isNotEmpty);
+    }
+
     final payloadMessages = <Map<String, dynamic>>[
-      ...messages
-          .where(
-            (m) =>
-                m.role != ChatRole.system &&
-                m.status != MessageStatus.error &&
-                (m.content.trim().isNotEmpty ||
-                    m.hasAttachments ||
-                    (m.serverToolCalls != null &&
-                        m.serverToolCalls!.isNotEmpty)),
-          )
-          .map((m) => m.toApiJson()),
+      ...messages.where(includeInPayload).map((m) => m.toApiJson()),
     ];
+
+    if (usePrefix) {
+      payloadMessages.add(prefixAssistant.toApiJson(asPrefix: true));
+    }
 
     final body = <String, dynamic>{
       'model': model,
@@ -211,10 +226,14 @@ class DeepSeekApi {
       };
     }
 
+    final path = usePrefix
+        ? ApiConstants.betaChatCompletionsUrl
+        : ApiConstants.chatCompletionsPath;
+
     Response<ResponseBody> response;
     try {
       response = await _dio.post<ResponseBody>(
-        ApiConstants.chatCompletionsPath,
+        path,
         data: body,
         options: Options(
           responseType: ResponseType.stream,
