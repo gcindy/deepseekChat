@@ -193,26 +193,48 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      _ToggleCapsule(
-                        label: '深度思考',
-                        icon: Icons.psychology_alt_outlined,
-                        active: composer.deepThinkEnabled,
-                        activeColor: AppColors.deepThink,
-                        onTap: () {
-                          ref.read(composerProvider.notifier).toggleDeepThink();
-                        },
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _ToggleCapsule(
+                              label: '深度思考',
+                              icon: Icons.psychology_alt_outlined,
+                              active: composer.deepThinkEnabled,
+                              activeColor: AppColors.deepThink,
+                              onTap: () {
+                                ref
+                                    .read(composerProvider.notifier)
+                                    .toggleDeepThink();
+                              },
+                            ),
+                            _ToggleCapsule(
+                              label: '智能搜索',
+                              icon: Icons.travel_explore_outlined,
+                              active: composer.webSearchEnabled,
+                              activeColor: AppColors.webSearch,
+                              onTap: () {
+                                ref
+                                    .read(composerProvider.notifier)
+                                    .toggleWebSearch();
+                              },
+                            ),
+                            _ToggleCapsule(
+                              label: '阅读链接',
+                              icon: Icons.link_outlined,
+                              active: composer.readUrlEnabled,
+                              activeColor: AppColors.readUrl,
+                              onTap: () {
+                                ref
+                                    .read(composerProvider.notifier)
+                                    .toggleReadUrl();
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      _ToggleCapsule(
-                        label: '智能搜索',
-                        icon: Icons.travel_explore_outlined,
-                        active: composer.webSearchEnabled,
-                        activeColor: AppColors.webSearch,
-                        onTap: () {
-                          ref.read(composerProvider.notifier).toggleWebSearch();
-                        },
-                      ),
-                      const Spacer(),
                       _RoundIconButton(
                         tooltip: '附件',
                         icon: Icons.add,

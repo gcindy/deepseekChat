@@ -145,6 +145,46 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
     await _enqueueAndPrepare(attachment);
   }
 
+  /// Add an in-memory paste / drop payload and start upload preparation.
+  Future<void> addFromBytes({
+    required String name,
+    required Uint8List bytes,
+    String? mimeType,
+  }) async {
+    if (bytes.isEmpty) return;
+    // Same paste often yields bitmap + file URL with identical bytes.
+    final duplicate = state.items.any(
+      (item) =>
+          item.bytes != null &&
+          item.bytes!.length == bytes.length &&
+          _bytesEqual(item.bytes!, bytes),
+    );
+    if (duplicate) return;
+
+    final mime = mimeType ?? mimeFromName(name);
+    final kind = kindFromMimeOrName(mime, name);
+    final attachment = ChatAttachment(
+      id: _uuid.v4(),
+      name: name,
+      path: '',
+      mimeType: mime,
+      sizeBytes: bytes.length,
+      kind: kind,
+      bytes: bytes,
+      status: AttachmentUploadStatus.local,
+    );
+    await _enqueueAndPrepare(attachment);
+  }
+
+  static bool _bytesEqual(Uint8List a, Uint8List b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   Future<void> _enqueueAndPrepare(ChatAttachment attachment) async {
     state = state.copyWith(items: [...state.items, attachment], isBusy: true);
     await prepareAttachment(attachment.id);
@@ -191,15 +231,17 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
         onProgress: (progress) {
           final latest = state.items.where((a) => a.id == id).firstOrNull;
           if (latest == null) return;
+          // Never mark ready here — only the final prepare() result may.
+          // Otherwise we can briefly set ready without fileId/base64.
+          if (latest.isReady || latest.hasFailed) return;
           _patch(
             id,
             latest.copyWith(
-              uploadProgress: progress,
-              status: progress >= 1
-                  ? AttachmentUploadStatus.ready
-                  : (latest.isImage && latest.sizeBytes <= kInlineImageMaxBytes
-                        ? AttachmentUploadStatus.preparing
-                        : AttachmentUploadStatus.uploading),
+              uploadProgress: progress.clamp(0.0, 0.99),
+              status: latest.isImage &&
+                      latest.sizeBytes <= kInlineImageMaxBytes
+                  ? AttachmentUploadStatus.preparing
+                  : AttachmentUploadStatus.uploading,
             ),
           );
         },

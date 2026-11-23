@@ -10,7 +10,8 @@ import '../models/chat_attachment.dart';
 import 'deepseek_api.dart';
 
 /// Threshold: images smaller than this use inline base64 `file_data`.
-const int kInlineImageMaxBytes = 4 * 1024 * 1024; // 4 MiB
+/// DeepSeek allows up to 32 MiB per inline image.
+const int kInlineImageMaxBytes = 32 * 1024 * 1024; // 32 MiB
 
 /// Resolves DeepSeek Files API `purpose` from attachment kind / extension.
 String purposeForAttachment(ChatAttachment attachment) {
@@ -160,10 +161,15 @@ class AttachmentUploader {
       throw DeepSeekApiException('请先配置 DeepSeek API Key');
     }
 
+    final mime = mimeFromName(filename);
     final form = FormData.fromMap({
       // DeepSeek requires `purpose` before `file` for document parsing.
       'purpose': purpose,
-      'file': MultipartFile.fromBytes(bytes, filename: filename),
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: filename,
+        contentType: DioMediaType.parse(mime),
+      ),
     });
 
     try {
@@ -174,11 +180,12 @@ class AttachmentUploader {
           headers: {
             'Authorization': 'Bearer $apiKey',
             'Accept': 'application/json',
+            // Let Dio set multipart Content-Type with boundary.
+            Headers.contentTypeHeader: null,
           },
           // Document parsing can take a while after upload finishes.
           receiveTimeout: const Duration(minutes: 10),
           sendTimeout: const Duration(minutes: 5),
-          contentType: 'multipart/form-data',
         ),
         cancelToken: cancelToken,
         onSendProgress: (sent, total) {
