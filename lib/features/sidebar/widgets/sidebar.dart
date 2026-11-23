@@ -54,24 +54,10 @@ class Sidebar extends ConsumerWidget {
                   8,
                 ),
                 child: collapsed
-                    ? Column(
-                        children: [
-                          const Icon(
-                            Icons.waves,
-                            color: AppColors.primary,
-                            size: 22,
-                          ),
-                          const SizedBox(height: 4),
-                          if (onToggleCollapse != null)
-                            IconButton(
-                              tooltip: '展开菜单',
-                              onPressed: onToggleCollapse,
-                              icon: const Icon(
-                                Icons.keyboard_double_arrow_right,
-                                size: 20,
-                              ),
-                            ),
-                        ],
+                    ? const Icon(
+                        Icons.waves,
+                        color: AppColors.primary,
+                        size: 22,
                       )
                     : Row(
                         children: [
