@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -27,11 +28,36 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
   void initState() {
     super.initState();
     _controller = TextEditingController();
-    _focusNode = FocusNode()..addListener(_onFocusChange);
+    _focusNode = FocusNode(onKeyEvent: _onKeyEvent)..addListener(_onFocusChange);
   }
 
   void _onFocusChange() {
     if (mounted) setState(() {});
+  }
+
+  /// Enter sends; Shift+Enter inserts a newline. Ignores Enter while IME composing.
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey != LogicalKeyboardKey.enter &&
+        event.logicalKey != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (_controller.value.isComposingRangeValid) {
+      return KeyEventResult.ignored;
+    }
+
+    final composer = ref.read(composerProvider);
+    final attachments = ref.read(attachmentProvider);
+    final isGenerating = ref.read(chatProvider).isGenerating;
+    final canSend =
+        !isGenerating && attachments.canSendWithText(composer.text);
+    if (canSend) {
+      _onSend();
+    }
+    return KeyEventResult.handled;
   }
 
   @override
