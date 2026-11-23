@@ -113,15 +113,18 @@ class AccountPill extends ConsumerWidget {
     if (collapsed) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Tooltip(
-          message: user == null
-              ? '登录 DeepSeek 账户'
-              : _tooltipFor(user, status),
-          child: InkWell(
-            onTap: () =>
-                user == null ? _openLogin(context) : _openSettings(context),
-            borderRadius: BorderRadius.circular(20),
-            child: _Avatar(user: user, size: 32),
+        // Center loosens stretch constraints so the avatar stays square.
+        child: Center(
+          child: Tooltip(
+            message: user == null
+                ? '登录 DeepSeek 账户'
+                : _tooltipFor(user, status),
+            child: InkWell(
+              onTap: () =>
+                  user == null ? _openLogin(context) : _openSettings(context),
+              borderRadius: BorderRadius.circular(20),
+              child: _Avatar(user: user, size: 32),
+            ),
           ),
         ),
       );
@@ -373,33 +376,31 @@ class _Avatar extends StatelessWidget {
         ? const Color(0xFFD4A017)
         : AppColors.border;
 
-    Widget child;
     final url = user?.avatarUrl;
-    if (url != null && url.isNotEmpty) {
-      child = ClipOval(
-        child: Image.network(
-          url,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _InitialsAvatar(user: user, size: size),
-        ),
-      );
-    } else {
-      child = _InitialsAvatar(user: user, size: size);
-    }
+    final Widget child = url != null && url.isNotEmpty
+        ? Image.network(
+            url,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+            errorBuilder: (_, _, _) => _InitialsAvatar(user: user, size: size),
+          )
+        : _InitialsAvatar(user: user, size: size);
 
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: borderColor,
-          width: user?.isMember == true ? 1.5 : 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: borderColor,
+            width: user?.isMember == true ? 1.5 : 1,
+          ),
         ),
+        child: ClipOval(child: child),
       ),
-      child: child,
     );
   }
 }
