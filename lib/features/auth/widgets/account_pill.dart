@@ -205,13 +205,6 @@ class AccountPill extends ConsumerWidget {
                     if (user.isMember) ...[
                       const SizedBox(width: 6),
                       const _MemberBadge(),
-                    ] else if (user.balance != null &&
-                        user.balance!.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _BalanceBadge(
-                        balance: user.balance!,
-                        currency: user.balanceCurrency ?? 'CNY',
-                      ),
                     ],
                   ],
                 ),
@@ -247,10 +240,6 @@ class AccountPill extends ConsumerWidget {
 String _tooltipFor(BoundUser user) {
   final parts = <String>[user.displayName];
   if (user.isMember) parts.add('会员');
-  if (user.balance != null && user.balance!.isNotEmpty) {
-    final symbol = user.balanceCurrency?.toUpperCase() == 'USD' ? '\$' : '¥';
-    parts.add('余额 $symbol${user.balance}');
-  }
   return parts.join(' · ');
 }
 
@@ -273,34 +262,6 @@ class _MemberBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w700,
           color: Color(0xFF4A3200),
-          height: 1.1,
-        ),
-      ),
-    );
-  }
-}
-
-class _BalanceBadge extends StatelessWidget {
-  const _BalanceBadge({required this.balance, required this.currency});
-
-  final String balance;
-  final String currency;
-
-  @override
-  Widget build(BuildContext context) {
-    final symbol = currency.toUpperCase() == 'USD' ? '\$' : '¥';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8F1FF),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        '$symbol$balance',
-        style: const TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
-          color: AppColors.primary,
           height: 1.1,
         ),
       ),
