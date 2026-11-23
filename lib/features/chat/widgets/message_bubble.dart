@@ -99,6 +99,7 @@ class _UserBubble extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
+    final excluded = message.excludedFromContext;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -106,104 +107,141 @@ class _UserBubble extends ConsumerWidget {
           alignment: Alignment.centerRight,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.12),
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(16),
-                      topRight: Radius.circular(16),
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(4),
+            child: Opacity(
+              opacity: excluded ? 0.55 : 1,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (excluded)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6, bottom: 2),
+                      child: _ExcludedBadge(alignEnd: true),
+                    ),
+                  Container(
+                    margin: EdgeInsets.only(top: excluded ? 0 : 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.12),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(16),
+                        topRight: Radius.circular(16),
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(4),
+                      ),
+                      border: excluded
+                          ? Border.all(
+                              color: AppColors.textSecondary
+                                  .withValues(alpha: 0.35),
+                            )
+                          : null,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (message.hasAttachments) ...[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              for (final file in message.attachments)
+                                _SentAttachmentChip(
+                                  name: file.name,
+                                  isImage: file.isImage,
+                                ),
+                            ],
+                          ),
+                          if (message.content.isNotEmpty)
+                            const SizedBox(height: 8),
+                        ],
+                        if (message.content.isNotEmpty)
+                          SelectableText(
+                            message.content,
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.45,
+                              color: AppColors.textPrimary,
+                              decoration: excluded
+                                  ? TextDecoration.lineThrough
+                                  : TextDecoration.none,
+                              decorationColor: AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (message.hasAttachments) ...[
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          alignment: WrapAlignment.end,
-                          children: [
-                            for (final file in message.attachments)
-                              _SentAttachmentChip(
-                                name: file.name,
-                                isImage: file.isImage,
-                              ),
-                          ],
-                        ),
-                        if (message.content.isNotEmpty)
-                          const SizedBox(height: 8),
-                      ],
-                      if (message.content.isNotEmpty)
-                        SelectableText(
-                          message.content,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            height: 1.45,
-                            color: AppColors.textPrimary,
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, bottom: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (branchTotal > 1)
+                          BranchNavigator(
+                            index: branchIndex,
+                            total: branchTotal,
+                            onPrevious: isGenerating || branchIndex <= 0
+                                ? null
+                                : () => ref
+                                    .read(chatProvider.notifier)
+                                    .switchBranch(message.id, -1),
+                            onNext: isGenerating ||
+                                    branchIndex >= branchTotal - 1
+                                ? null
+                                : () => ref
+                                    .read(chatProvider.notifier)
+                                    .switchBranch(message.id, 1),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 2, bottom: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (branchTotal > 1)
-                        BranchNavigator(
-                          index: branchIndex,
-                          total: branchTotal,
-                          onPrevious: isGenerating || branchIndex <= 0
-                              ? null
-                              : () => ref
-                                  .read(chatProvider.notifier)
-                                  .switchBranch(message.id, -1),
-                          onNext: isGenerating ||
-                                  branchIndex >= branchTotal - 1
-                              ? null
-                              : () => ref
-                                  .read(chatProvider.notifier)
-                                  .switchBranch(message.id, 1),
-                        ),
-                      if (!isGenerating) ...[
-                        _ActionIcon(
-                          tooltip: '编辑并分支',
-                          icon: Icons.edit_outlined,
-                          onPressed: () => _edit(context, ref),
-                        ),
-                        if (canFork)
+                        if (!isGenerating) ...[
                           _ActionIcon(
-                            tooltip: 'Fork 为新对话',
-                            icon: Icons.call_split_rounded,
-                            onPressed: () {
-                              final id = ref
-                                  .read(chatProvider.notifier)
-                                  .forkSession(fromMessageId: message.id);
-                              if (id == null || !context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('已创建分支对话'),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            },
+                            tooltip: '编辑并分支',
+                            icon: Icons.edit_outlined,
+                            onPressed: () => _edit(context, ref),
                           ),
+                          if (canFork)
+                            _ActionIcon(
+                              tooltip: 'Fork 为新对话',
+                              icon: Icons.call_split_rounded,
+                              onPressed: () {
+                                final id = ref
+                                    .read(chatProvider.notifier)
+                                    .forkSession(fromMessageId: message.id);
+                                if (id == null || !context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('已创建分支对话'),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                              },
+                            ),
+                          _ActionIcon(
+                            tooltip: excluded ? '重新纳入上下文' : '排除出上下文',
+                            icon: excluded
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            onPressed: () => ref
+                                .read(chatProvider.notifier)
+                                .toggleMessageExcluded(message.id),
+                          ),
+                          _ActionIcon(
+                            tooltip: '删除此消息及后续',
+                            icon: Icons.delete_outline,
+                            color: const Color(0xFFDC2626),
+                            onPressed: () => confirmDeleteMessage(
+                              context,
+                              ref,
+                              messageId: message.id,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -277,6 +315,7 @@ class _AssistantBubble extends ConsumerWidget {
     final searching = showCursor && (activity?.inProgress ?? false);
     final isResuming =
         ref.watch(chatProvider.select((s) => s.isResuming));
+    final excluded = message.excludedFromContext;
     final statusLabel = showCursor
         ? (activity?.label ??
             (isResuming ? '正在从断点续传…' : 'DeepSeek 正在输入…'))
@@ -286,106 +325,129 @@ class _AssistantBubble extends ConsumerWidget {
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  searching ? Icons.travel_explore_rounded : Icons.waves,
-                  size: 16,
-                  color: searching ? AppColors.webSearch : AppColors.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    statusLabel,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: searching
-                          ? AppColors.webSearch
-                          : AppColors.textSecondary,
+        child: Opacity(
+          opacity: excluded ? 0.55 : 1,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    searching ? Icons.travel_explore_rounded : Icons.waves,
+                    size: 16,
+                    color: searching ? AppColors.webSearch : AppColors.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: searching
+                            ? AppColors.webSearch
+                            : AppColors.textSecondary,
+                      ),
                     ),
+                  ),
+                  if (excluded) const _ExcludedBadge(),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (activity != null &&
+                  (showCursor || message.hasSources)) ...[
+                _SearchActivityChip(activity: activity),
+                const SizedBox(height: 10),
+              ],
+              if (hasReasoning) ...[
+                _ReasoningBlock(text: message.reasoningContent!),
+                const SizedBox(height: 10),
+              ],
+              if (message.content.isNotEmpty || showCursor)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: excluded
+                          ? DefaultTextStyle.merge(
+                              style: const TextStyle(
+                                decoration: TextDecoration.lineThrough,
+                                decorationColor: AppColors.textSecondary,
+                              ),
+                              child: MarkdownContent(data: message.content),
+                            )
+                          : MarkdownContent(data: message.content),
+                    ),
+                    if (showCursor) const _TypingCaret(),
+                  ],
+                )
+              else if (!message.hasError)
+                const Text(
+                  '…',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              if (message.hasSources) ...[
+                const SizedBox(height: 12),
+                _SourcesBlock(sources: message.sources),
+              ],
+              if (message.hasError) ...[
+                const SizedBox(height: 10),
+                _ErrorRetryBanner(
+                  message: message.errorMessage ?? '生成失败',
+                  onRetry: () => ref
+                      .read(chatProvider.notifier)
+                      .regenerateAssistant(message.id),
+                ),
+              ],
+              if (!showCursor && !message.hasError) ...[
+                const SizedBox(height: 6),
+                _AssistantActions(
+                  messageId: message.id,
+                  text: message.content,
+                  showRegenerate: showRegenerate && !isGenerating,
+                  branchIndex: branchIndex,
+                  branchTotal: branchTotal,
+                  canFork: canFork && !isGenerating,
+                  excluded: excluded,
+                  canMutateContext: !isGenerating,
+                  onRegenerate: () => ref
+                      .read(chatProvider.notifier)
+                      .regenerateAssistant(message.id),
+                  onPreviousBranch: isGenerating || branchIndex <= 0
+                      ? null
+                      : () => ref
+                          .read(chatProvider.notifier)
+                          .switchBranch(message.id, -1),
+                  onNextBranch: isGenerating ||
+                          branchIndex >= branchTotal - 1
+                      ? null
+                      : () => ref
+                          .read(chatProvider.notifier)
+                          .switchBranch(message.id, 1),
+                  onFork: () {
+                    final id = ref
+                        .read(chatProvider.notifier)
+                        .forkSession(fromMessageId: message.id);
+                    if (id == null || !context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('已创建分支对话'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  onToggleExclude: () => ref
+                      .read(chatProvider.notifier)
+                      .toggleMessageExcluded(message.id),
+                  onDelete: () => confirmDeleteMessage(
+                    context,
+                    ref,
+                    messageId: message.id,
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            if (activity != null &&
-                (showCursor || message.hasSources)) ...[
-              _SearchActivityChip(activity: activity),
-              const SizedBox(height: 10),
             ],
-            if (hasReasoning) ...[
-              _ReasoningBlock(text: message.reasoningContent!),
-              const SizedBox(height: 10),
-            ],
-            if (message.content.isNotEmpty || showCursor)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Flexible(child: MarkdownContent(data: message.content)),
-                  if (showCursor) const _TypingCaret(),
-                ],
-              )
-            else if (!message.hasError)
-              const Text('…', style: TextStyle(color: AppColors.textSecondary)),
-            if (message.hasSources) ...[
-              const SizedBox(height: 12),
-              _SourcesBlock(sources: message.sources),
-            ],
-            if (message.hasError) ...[
-              const SizedBox(height: 10),
-              _ErrorRetryBanner(
-                message: message.errorMessage ?? '生成失败',
-                onRetry: () => ref
-                    .read(chatProvider.notifier)
-                    .regenerateAssistant(message.id),
-              ),
-            ],
-            if (!showCursor &&
-                (message.content.trim().isNotEmpty ||
-                    branchTotal > 1 ||
-                    message.hasSources) &&
-                !message.hasError) ...[
-              const SizedBox(height: 6),
-              _AssistantActions(
-                messageId: message.id,
-                text: message.content,
-                showRegenerate: showRegenerate,
-                branchIndex: branchIndex,
-                branchTotal: branchTotal,
-                canFork: canFork && !isGenerating,
-                onRegenerate: () => ref
-                    .read(chatProvider.notifier)
-                    .regenerateAssistant(message.id),
-                onPreviousBranch: isGenerating || branchIndex <= 0
-                    ? null
-                    : () => ref
-                        .read(chatProvider.notifier)
-                        .switchBranch(message.id, -1),
-                onNextBranch: isGenerating ||
-                        branchIndex >= branchTotal - 1
-                    ? null
-                    : () => ref
-                        .read(chatProvider.notifier)
-                        .switchBranch(message.id, 1),
-                onFork: () {
-                  final id = ref
-                      .read(chatProvider.notifier)
-                      .forkSession(fromMessageId: message.id);
-                  if (id == null || !context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('已创建分支对话'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -400,10 +462,14 @@ class _AssistantActions extends StatelessWidget {
     required this.branchIndex,
     required this.branchTotal,
     required this.canFork,
+    required this.excluded,
+    required this.canMutateContext,
     required this.onRegenerate,
     required this.onPreviousBranch,
     required this.onNextBranch,
     required this.onFork,
+    required this.onToggleExclude,
+    required this.onDelete,
   });
 
   final String messageId;
@@ -412,10 +478,14 @@ class _AssistantActions extends StatelessWidget {
   final int branchIndex;
   final int branchTotal;
   final bool canFork;
+  final bool excluded;
+  final bool canMutateContext;
   final VoidCallback onRegenerate;
   final VoidCallback? onPreviousBranch;
   final VoidCallback? onNextBranch;
   final VoidCallback onFork;
+  final VoidCallback onToggleExclude;
+  final VoidCallback onDelete;
 
   Future<void> _copy(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: text));
@@ -457,9 +527,97 @@ class _AssistantActions extends StatelessWidget {
             icon: Icons.call_split_rounded,
             onPressed: onFork,
           ),
+        if (canMutateContext) ...[
+          _ActionIcon(
+            tooltip: excluded ? '重新纳入上下文' : '排除出上下文',
+            icon: excluded
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+            onPressed: onToggleExclude,
+          ),
+          _ActionIcon(
+            tooltip: '删除此消息及后续',
+            icon: Icons.delete_outline,
+            color: const Color(0xFFDC2626),
+            onPressed: onDelete,
+          ),
+        ],
       ],
     );
   }
+}
+
+class _ExcludedBadge extends StatelessWidget {
+  const _ExcludedBadge({this.alignEnd = false});
+
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppColors.hover,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.visibility_off_outlined,
+              size: 12,
+              color: AppColors.textSecondary,
+            ),
+            SizedBox(width: 4),
+            Text(
+              '已排除出上下文',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> confirmDeleteMessage(
+  BuildContext context,
+  WidgetRef ref, {
+  required String messageId,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      return AlertDialog(
+        title: const Text('删除消息？'),
+        content: const Text(
+          '将删除这条消息及其后续回复（含子分支）。此操作不可撤销。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      );
+    },
+  );
+  if (confirmed != true || !context.mounted) return;
+  ref.read(chatProvider.notifier).deleteMessage(messageId);
 }
 
 class _ActionIcon extends StatelessWidget {
@@ -467,11 +625,13 @@ class _ActionIcon extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.color,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onPressed;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -479,7 +639,7 @@ class _ActionIcon extends StatelessWidget {
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       onPressed: onPressed,
-      icon: Icon(icon, size: 18, color: AppColors.textSecondary),
+      icon: Icon(icon, size: 18, color: color ?? AppColors.textSecondary),
     );
   }
 }

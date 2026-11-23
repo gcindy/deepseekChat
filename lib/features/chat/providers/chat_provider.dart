@@ -590,6 +590,63 @@ class ChatNotifier extends Notifier<ChatState> {
     );
   }
 
+  /// Keep [messageId] visible but omit it from the next API payload.
+  void setMessageExcluded(String messageId, {required bool excluded}) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final index = session.messages.indexWhere((m) => m.id == messageId);
+    if (index < 0) return;
+    final message = session.messages[index];
+    if (message.isStreaming) return;
+    if (message.excludedFromContext == excluded) return;
+
+    final messages = [...session.messages];
+    messages[index] = message.copyWith(excludedFromContext: excluded);
+    _replaceSession(
+      session.copyWith(
+        messages: messages,
+        updatedAt: DateTime.now(),
+      ),
+      persistImmediate: true,
+    );
+  }
+
+  void toggleMessageExcluded(String messageId) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final message = MessageTree.byId(session.messages, messageId);
+    if (message == null) return;
+    setMessageExcluded(
+      messageId,
+      excluded: !message.excludedFromContext,
+    );
+  }
+
+  /// Hard-delete [messageId] and all descendants; re-anchor the active leaf.
+  void deleteMessage(String messageId) {
+    if (state.isGenerating) return;
+    final session = state.activeSession;
+    if (session == null) return;
+    final target = MessageTree.byId(session.messages, messageId);
+    if (target == null || target.isStreaming) return;
+
+    final result = MessageTree.deleteSubtree(
+      all: session.messages,
+      messageId: messageId,
+      activeLeafId: session.activeLeafId,
+    );
+
+    _replaceSession(
+      session.copyWith(
+        messages: result.messages,
+        activeLeafId: result.activeLeafId,
+        clearActiveLeaf: result.activeLeafId == null,
+        updatedAt: DateTime.now(),
+      ),
+      persistImmediate: true,
+    );
+  }
+
   /// Fork the current visible path into a new standalone session (ChatGPT-style).
   String? forkSession({String? fromMessageId}) {
     if (state.isGenerating) return null;

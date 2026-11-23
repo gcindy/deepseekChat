@@ -44,6 +44,7 @@ class MessageOutline extends ConsumerWidget {
               final message = userTurns[index];
               return _OutlineTile(
                 label: _snippet(message),
+                excluded: message.excludedFromContext,
                 onTap: () {
                   ref.read(chatProvider.notifier).jumpToMessage(message.id);
                 },
@@ -67,10 +68,15 @@ class MessageOutline extends ConsumerWidget {
 }
 
 class _OutlineTile extends StatefulWidget {
-  const _OutlineTile({required this.label, required this.onTap});
+  const _OutlineTile({
+    required this.label,
+    required this.onTap,
+    this.excluded = false,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final bool excluded;
 
   @override
   State<_OutlineTile> createState() => _OutlineTileState();
@@ -93,15 +99,20 @@ class _OutlineTileState extends State<_OutlineTile> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Text(
-              widget.label,
+              widget.excluded ? '⊘ ${widget.label}' : widget.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.25,
-                color: _hovered
-                    ? AppColors.primary
-                    : AppColors.textSecondary,
+                color: widget.excluded
+                    ? AppColors.textSecondary
+                    : (_hovered
+                        ? AppColors.primary
+                        : AppColors.textSecondary),
+                decoration: widget.excluded
+                    ? TextDecoration.lineThrough
+                    : TextDecoration.none,
                 fontWeight: _hovered ? FontWeight.w600 : FontWeight.w400,
               ),
             ),

@@ -38,6 +38,7 @@ class ChatMessage {
     this.deepThink = false,
     this.webSearch = false,
     this.readUrl = false,
+    this.excludedFromContext = false,
   });
 
   final String id;
@@ -76,6 +77,9 @@ class ChatMessage {
   final bool webSearch;
   final bool readUrl;
 
+  /// Still visible in the transcript, but omitted from API `messages`.
+  final bool excludedFromContext;
+
   bool get isUser => role == ChatRole.user;
   bool get isAssistant => role == ChatRole.assistant;
   bool get isStreaming => status == MessageStatus.streaming;
@@ -102,6 +106,7 @@ class ChatMessage {
     bool? deepThink,
     bool? webSearch,
     bool? readUrl,
+    bool? excludedFromContext,
     bool clearError = false,
     bool clearParent = false,
     bool clearSearchActivity = false,
@@ -131,6 +136,7 @@ class ChatMessage {
       deepThink: deepThink ?? this.deepThink,
       webSearch: webSearch ?? this.webSearch,
       readUrl: readUrl ?? this.readUrl,
+      excludedFromContext: excludedFromContext ?? this.excludedFromContext,
     );
   }
 
@@ -205,6 +211,7 @@ class ChatMessage {
         'deepThink': deepThink,
         'webSearch': webSearch,
         'readUrl': readUrl,
+        'excludedFromContext': excludedFromContext,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -248,6 +255,7 @@ class ChatMessage {
       deepThink: json['deepThink'] as bool? ?? false,
       webSearch: json['webSearch'] as bool? ?? false,
       readUrl: json['readUrl'] as bool? ?? false,
+      excludedFromContext: json['excludedFromContext'] as bool? ?? false,
     );
   }
 }

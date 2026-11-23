@@ -150,4 +150,71 @@ abstract final class MessageTree {
     }
     return cloned;
   }
+
+  /// Ids of [rootId] and every descendant (breadth-first).
+  static Set<String> subtreeIds(List<ChatMessage> all, String rootId) {
+    if (byId(all, rootId) == null) return const {};
+    final ids = <String>{rootId};
+    final queue = <String>[rootId];
+    while (queue.isNotEmpty) {
+      final current = queue.removeAt(0);
+      for (final child in childrenOf(all, current)) {
+        if (ids.add(child.id)) queue.add(child.id);
+      }
+    }
+    return ids;
+  }
+
+  /// Remove [messageId] and all descendants. Re-anchors [activeLeafId] when
+  /// the visible tip was deleted (prefer a remaining sibling, else parent).
+  static ({List<ChatMessage> messages, String? activeLeafId}) deleteSubtree({
+    required List<ChatMessage> all,
+    required String messageId,
+    required String? activeLeafId,
+  }) {
+    final target = byId(all, messageId);
+    if (target == null) {
+      return (messages: all, activeLeafId: activeLeafId);
+    }
+
+    final remove = subtreeIds(all, messageId);
+    final remaining =
+        all.where((m) => !remove.contains(m.id)).toList(growable: false);
+    if (remaining.isEmpty) {
+      return (messages: remaining, activeLeafId: null);
+    }
+
+    final tipGone =
+        activeLeafId == null || remove.contains(activeLeafId);
+    if (!tipGone && remaining.any((m) => m.id == activeLeafId)) {
+      return (messages: remaining, activeLeafId: activeLeafId);
+    }
+
+    final parentId = target.parentId;
+    if (parentId != null && remaining.any((m) => m.id == parentId)) {
+      final siblings = childrenOf(remaining, parentId);
+      if (siblings.isNotEmpty) {
+        // Prefer the sibling created just before the deleted node.
+        var pick = siblings.first;
+        for (final sibling in siblings) {
+          if (!sibling.createdAt.isAfter(target.createdAt)) {
+            pick = sibling;
+          }
+        }
+        return (
+          messages: remaining,
+          activeLeafId: deepestLeafId(remaining, pick.id),
+        );
+      }
+      return (
+        messages: remaining,
+        activeLeafId: deepestLeafId(remaining, parentId),
+      );
+    }
+
+    return (
+      messages: remaining,
+      activeLeafId: resolveLeafId(remaining, null),
+    );
+  }
 }

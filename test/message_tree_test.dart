@@ -72,4 +72,49 @@ void main() {
     expect(cloned[0].parentId, isNull);
     expect(cloned[1].parentId, 'n1');
   });
+
+  test('deleteSubtree removes descendants and re-anchors leaf', () {
+    final all = [
+      _msg(id: 'u1'),
+      _msg(id: 'a1', parentId: 'u1', role: ChatRole.assistant),
+      _msg(
+        id: 'a2',
+        parentId: 'u1',
+        role: ChatRole.assistant,
+        createdAt: DateTime(2024, 1, 2),
+      ),
+      _msg(id: 'u2', parentId: 'a2'),
+      _msg(id: 'a3', parentId: 'u2', role: ChatRole.assistant),
+    ];
+
+    final mid = MessageTree.deleteSubtree(
+      all: all,
+      messageId: 'u2',
+      activeLeafId: 'a3',
+    );
+    expect(mid.messages.map((m) => m.id), ['u1', 'a1', 'a2']);
+    expect(mid.activeLeafId, 'a2');
+
+    final branch = MessageTree.deleteSubtree(
+      all: all,
+      messageId: 'a2',
+      activeLeafId: 'a3',
+    );
+    expect(branch.messages.map((m) => m.id), ['u1', 'a1']);
+    expect(branch.activeLeafId, 'a1');
+
+    final root = MessageTree.deleteSubtree(
+      all: all,
+      messageId: 'u1',
+      activeLeafId: 'a3',
+    );
+    expect(root.messages, isEmpty);
+    expect(root.activeLeafId, isNull);
+  });
+
+  test('excludedFromContext round-trips in JSON', () {
+    final message = _msg(id: 'u1').copyWith(excludedFromContext: true);
+    final restored = ChatMessage.fromJson(message.toJson());
+    expect(restored.excludedFromContext, isTrue);
+  });
 }
