@@ -196,8 +196,12 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
     if (index < 0) return;
 
     final current = state.items[index];
+    final needsUpload = !(current.isImage &&
+        current.sizeBytes <= kInlineImageMaxBytes);
     final apiKey = ref.read(settingsProvider).resolvedApiKey;
-    if (apiKey.isEmpty) {
+    // Inline images are prepared locally (base64) — only Files API uploads
+    // require a key up front. Send still checks hasApiKey.
+    if (needsUpload && apiKey.isEmpty) {
       _patch(
         id,
         current.copyWith(
@@ -214,9 +218,9 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
     _patch(
       id,
       current.copyWith(
-        status: current.isImage && current.sizeBytes <= kInlineImageMaxBytes
-            ? AttachmentUploadStatus.preparing
-            : AttachmentUploadStatus.uploading,
+        status: needsUpload
+            ? AttachmentUploadStatus.uploading
+            : AttachmentUploadStatus.preparing,
         uploadProgress: 0,
         clearError: true,
       ),
@@ -238,10 +242,9 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
             id,
             latest.copyWith(
               uploadProgress: progress.clamp(0.0, 0.99),
-              status: latest.isImage &&
-                      latest.sizeBytes <= kInlineImageMaxBytes
-                  ? AttachmentUploadStatus.preparing
-                  : AttachmentUploadStatus.uploading,
+              status: needsUpload
+                  ? AttachmentUploadStatus.uploading
+                  : AttachmentUploadStatus.preparing,
             ),
           );
         },

@@ -148,19 +148,41 @@ class _AttachmentCard extends StatelessWidget {
             ),
           if (attachment.hasFailed)
             Positioned(
-              left: 6,
-              right: 6,
-              bottom: 6,
-              child: TextButton(
-                onPressed: onRetry,
-                style: TextButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFFCF1322),
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: const Text('重试', style: TextStyle(fontSize: 12)),
+              left: 4,
+              right: 4,
+              bottom: 4,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (attachment.isImage &&
+                      (attachment.errorMessage?.isNotEmpty ?? false))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        attachment.errorMessage!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 9,
+                          height: 1.15,
+                          color: Color(0xFFCF1322),
+                          backgroundColor: Color(0xE6FFFFFF),
+                        ),
+                      ),
+                    ),
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFFCF1322),
+                      minimumSize: const Size(0, 26),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('重试', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
               ),
             ),
           Positioned(

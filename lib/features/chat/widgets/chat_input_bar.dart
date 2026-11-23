@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../providers/attachment_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/composer_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/clipboard_paste.dart';
 import '../../voice/providers/tts_provider.dart';
 import '../../voice/widgets/voice_recording_sheet.dart';
 import 'attachment_picker.dart';
@@ -23,6 +26,8 @@ class ChatInputBar extends ConsumerStatefulWidget {
 class _ChatInputBarState extends ConsumerState<ChatInputBar> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
+  bool _pasteInFlight = false;
+  bool _pasteHandledByKey = false;
 
   @override
   void initState() {
@@ -37,8 +42,23 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
   }
 
   /// Enter sends; Shift+Enter inserts a newline. Ignores Enter while IME composing.
+  /// Cmd/Ctrl+V: files/images attach; plain text inserts into the field.
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final isPasteKey = event.logicalKey == LogicalKeyboardKey.keyV &&
+        (HardwareKeyboard.instance.isMetaPressed ||
+            HardwareKeyboard.instance.isControlPressed);
+    if (isPasteKey) {
+      _pasteHandledByKey = true;
+      unawaited(
+        _handlePaste().whenComplete(() {
+          _pasteHandledByKey = false;
+        }),
+      );
+      return KeyEventResult.handled;
+    }
+
     if (event.logicalKey != LogicalKeyboardKey.enter &&
         event.logicalKey != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
@@ -58,6 +78,116 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
       _onSend();
     }
     return KeyEventResult.handled;
+  }
+
+  void _insertTextAtSelection(String text) {
+    final value = _controller.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    final next = value.text.replaceRange(start, end, text);
+    _controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+    ref.read(composerProvider.notifier).setText(next);
+  }
+
+  Future<void> _handlePaste() async {
+    if (_pasteInFlight || ref.read(chatProvider).isGenerating) return;
+    _pasteInFlight = true;
+    try {
+      final pasted = await readComposerPaste();
+      if (!mounted) return;
+
+      // Plain text always goes into the composer — never as a .txt attachment.
+      if (pasted.hasText) {
+        _insertTextAtSelection(pasted.text!);
+      }
+
+      if (pasted.hasBlockedFiles && !pasted.hasFiles) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '无法读取粘贴的文件（${pasted.blockedFileNames.take(2).join('、')}）。'
+              '请用左下角 + 选择文件上传。',
+            ),
+          ),
+        );
+      }
+
+      if (pasted.hasFiles) {
+        final needsUpload = pasted.files.any((f) {
+          if (_isSyntheticTextAttachment(f.name)) return false;
+          return !f.mimeType.startsWith('image/');
+        });
+        if (needsUpload && !ref.read(settingsProvider).hasApiKey) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('请先在设置中配置 DeepSeek API Key')),
+          );
+        }
+
+        final notifier = ref.read(attachmentProvider.notifier);
+        for (final file in pasted.files) {
+          if (_isSyntheticTextAttachment(file.name)) continue;
+          await notifier.addFromBytes(
+            name: file.name,
+            bytes: file.bytes,
+            mimeType: file.mimeType,
+          );
+        }
+
+        if (!mounted) return;
+        final failed = ref
+            .read(attachmentProvider)
+            .items
+            .where((a) => a.hasFailed)
+            .toList();
+        if (failed.isNotEmpty) {
+          final msg = failed.first.errorMessage ?? '附件处理失败';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(msg)),
+          );
+        }
+      }
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('composer paste failed: $e\n$st');
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (mounted && text != null && text.isNotEmpty) {
+        _insertTextAtSelection(text);
+      }
+    } finally {
+      _pasteInFlight = false;
+    }
+  }
+
+  bool _isSyntheticTextAttachment(String name) {
+    final lower = name.toLowerCase();
+    return lower.startsWith('pasted_file_') && lower.endsWith('.txt');
+  }
+
+  Future<void> _onContentInserted(KeyboardInsertedContent content) async {
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) return;
+    final mime = content.mimeType;
+    final ext = switch (mime) {
+      'image/png' => 'png',
+      'image/jpeg' => 'jpg',
+      'image/gif' => 'gif',
+      'image/webp' => 'webp',
+      _ => 'bin',
+    };
+    final nameFromUri = Uri.tryParse(content.uri)?.pathSegments.lastOrNull;
+    final name = (nameFromUri != null && nameFromUri.isNotEmpty)
+        ? nameFromUri
+        : 'pasted_image_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    await ref.read(attachmentProvider.notifier).addFromBytes(
+          name: name,
+          bytes: bytes,
+          mimeType: mime,
+        );
   }
 
   @override
@@ -161,33 +291,89 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const AttachmentPreviewBar(),
-                  TextField(
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    minLines: 1,
-                    maxLines: 6,
-                    textInputAction: TextInputAction.newline,
-                    onTapOutside: (_) => _focusNode.unfocus(),
-                    onChanged: (value) {
-                      ref.read(composerProvider.notifier).setText(value);
+                  Actions(
+                    actions: <Type, Action<Intent>>{
+                      PasteTextIntent: CallbackAction<PasteTextIntent>(
+                        onInvoke: (intent) {
+                          if (_pasteHandledByKey || _pasteInFlight) {
+                            return null;
+                          }
+                          unawaited(_handlePaste());
+                          return null;
+                        },
+                      ),
                     },
-                    decoration: const InputDecoration(
-                      hintText: '给 DeepSeekChat 发送消息',
-                      hintStyle: TextStyle(
-                        color: AppColors.textSecondary,
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focusNode,
+                      minLines: 1,
+                      maxLines: 6,
+                      textInputAction: TextInputAction.newline,
+                      onTapOutside: (_) => _focusNode.unfocus(),
+                      onChanged: (value) {
+                        ref.read(composerProvider.notifier).setText(value);
+                      },
+                      contentInsertionConfiguration:
+                          ContentInsertionConfiguration(
+                        allowedMimeTypes: const [
+                          'image/png',
+                          'image/jpeg',
+                          'image/gif',
+                          'image/webp',
+                        ],
+                        onContentInserted: _onContentInserted,
+                      ),
+                      contextMenuBuilder: (context, editableTextState) {
+                        final items = <ContextMenuButtonItem>[
+                          for (final item
+                              in editableTextState.contextMenuButtonItems)
+                            if (item.type == ContextMenuButtonType.paste)
+                              ContextMenuButtonItem(
+                                onPressed: () {
+                                  editableTextState.hideToolbar();
+                                  unawaited(_handlePaste());
+                                },
+                                type: ContextMenuButtonType.paste,
+                              )
+                            else
+                              item,
+                        ];
+                        if (!items.any(
+                          (e) => e.type == ContextMenuButtonType.paste,
+                        )) {
+                          items.add(
+                            ContextMenuButtonItem(
+                              onPressed: () {
+                                editableTextState.hideToolbar();
+                                unawaited(_handlePaste());
+                              },
+                              type: ContextMenuButtonType.paste,
+                            ),
+                          );
+                        }
+                        return AdaptiveTextSelectionToolbar.buttonItems(
+                          anchors: editableTextState.contextMenuAnchors,
+                          buttonItems: items,
+                        );
+                      },
+                      decoration: const InputDecoration(
+                        hintText: '给 DeepSeekChat 发送消息',
+                        hintStyle: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 15,
+                        ),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
+                        ),
+                      ),
+                      style: const TextStyle(
                         fontSize: 15,
+                        height: 1.45,
+                        color: AppColors.textPrimary,
                       ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 6,
-                      ),
-                    ),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      height: 1.45,
-                      color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),

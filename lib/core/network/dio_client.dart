@@ -12,8 +12,10 @@ final dioProvider = Provider<Dio>((ref) {
       connectTimeout: const Duration(seconds: 30),
       // Streaming calls override receiveTimeout per-request.
       receiveTimeout: const Duration(seconds: 60),
+      // Do not set a global Content-Type: multipart File uploads need a
+      // boundary that Dio generates for FormData. JSON posts still get
+      // application/json automatically when the body is a Map.
       headers: const {
-        'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
     ),

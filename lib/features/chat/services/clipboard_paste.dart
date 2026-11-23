@@ -12,6 +12,7 @@ class ComposerPasteResult {
   const ComposerPasteResult({
     this.text,
     this.files = const [],
+    this.blockedFileNames = const [],
   });
 
   /// Plain text to insert into the composer (null/empty = skip).
@@ -20,8 +21,13 @@ class ComposerPasteResult {
   /// Non-text payloads to upload as attachments.
   final List<PastedFile> files;
 
+  /// Finder/Explorer paths that were on the pasteboard but could not be read
+  /// (typical on macOS App Sandbox without a file-picker grant).
+  final List<String> blockedFileNames;
+
   bool get hasFiles => files.isNotEmpty;
   bool get hasText => text != null && text!.isNotEmpty;
+  bool get hasBlockedFiles => blockedFileNames.isNotEmpty;
 }
 
 class PastedFile {
@@ -47,7 +53,10 @@ const List<(FileFormat format, String extension, String mime)>
   (Formats.heic, 'heic', 'image/heic'),
 ];
 
-/// Non-image file formats (mirrors document picker allow-list).
+/// Binary document formats only.
+/// Plain text / md / csv / json snippets must go into the composer as text —
+/// never as `pasted_file_*.txt` attachments. Those extensions are still accepted
+/// when the user copies a real file path from Finder/Explorer.
 const List<(FileFormat format, String extension, String mime)>
     _pasteDocumentFormats = [
   (Formats.pdf, 'pdf', 'application/pdf'),
@@ -69,23 +78,23 @@ const List<(FileFormat format, String extension, String mime)>
     'pptx',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   ),
-  (Formats.csv, 'csv', 'text/csv'),
-  (Formats.json, 'json', 'application/json'),
-  (Formats.md, 'md', 'text/markdown'),
-  (Formats.plainTextFile, 'txt', 'text/plain'),
 ];
 
 /// Reads clipboard for composer paste: images/files upload; plain text inserts.
 Future<ComposerPasteResult> readComposerPaste() async {
   final files = <PastedFile>[];
+  final blocked = <String>[];
   String? text;
 
   // 1) Finder / Explorer file copies first (canonical bytes + filename).
-  final pathFiles = await _readPasteboardFiles();
-  final pathHasImage = pathFiles.any((f) => f.mimeType.startsWith('image/'));
-  for (final file in pathFiles) {
+  //    Includes .txt/.md when the user copied a real file, not a text snippet.
+  final pathResult = await _readPasteboardFiles();
+  final pathHasImage =
+      pathResult.files.any((f) => f.mimeType.startsWith('image/'));
+  for (final file in pathResult.files) {
     _addUnique(files, file);
   }
+  blocked.addAll(pathResult.blockedNames);
 
   // 2) Bitmap paste (screenshots) — skip if we already got image file paths.
   //    macOS often exposes BOTH NSImage + file URL for the same copy.
@@ -93,13 +102,21 @@ Future<ComposerPasteResult> readComposerPaste() async {
     final pasteboardImage = await _readPasteboardImage();
     if (pasteboardImage != null) {
       _addUnique(files, pasteboardImage);
+      // Image bytes recovered even if the file URL was sandboxed.
+      blocked.removeWhere(
+        (name) => _mimeFromName(name).startsWith('image/'),
+      );
     }
   }
 
   final clipboard = SystemClipboard.instance;
   if (clipboard == null) {
     text = await _readFlutterText();
-    return ComposerPasteResult(text: text, files: files);
+    return ComposerPasteResult(
+      text: text,
+      files: files,
+      blockedFileNames: blocked,
+    );
   }
 
   try {
@@ -113,17 +130,28 @@ Future<ComposerPasteResult> readComposerPaste() async {
         _pasteImageFormats,
         synthesizeFromUris: false,
       );
-      if (image != null) _addUnique(files, image);
+      if (image != null) {
+        _addUnique(files, image);
+        blocked.removeWhere(
+          (name) => _mimeFromName(name).startsWith('image/'),
+        );
+      }
     }
 
     // 4) Fallback file URIs from super_clipboard (safe path decode).
-    final uriFiles = await _readFilesFromUris(reader);
-    for (final file in uriFiles) {
+    final uriResult = await _readFilesFromUris(reader);
+    for (final file in uriResult.files) {
       _addUnique(files, file);
+      blocked.removeWhere(
+        (name) => name.toLowerCase() == file.name.toLowerCase(),
+      );
+    }
+    for (final name in uriResult.blockedNames) {
+      if (!blocked.contains(name)) blocked.add(name);
     }
 
     // 5) Document binaries still present as clipboard payloads.
-    if (uriFiles.isEmpty &&
+    if (uriResult.files.isEmpty &&
         !files.any((f) => !f.mimeType.startsWith('image/'))) {
       for (final item in reader.items) {
         if (_itemProvidesAny(item, _pasteImageFormats)) continue;
@@ -133,7 +161,12 @@ Future<ComposerPasteResult> readComposerPaste() async {
           synthesizeFromUris: false,
           suggestedName: await item.getSuggestedName(),
         );
-        if (doc != null) _addUnique(files, doc);
+        if (doc != null) {
+          _addUnique(files, doc);
+          blocked.removeWhere(
+            (name) => name.toLowerCase() == doc.name.toLowerCase(),
+          );
+        }
       }
     }
 
@@ -160,7 +193,19 @@ Future<ComposerPasteResult> readComposerPaste() async {
   }
 
   text ??= files.isEmpty ? await _readFlutterText() : null;
-  return ComposerPasteResult(text: text, files: files);
+
+  // Drop any residual synthetic text payloads; snippets belong in the field.
+  files.removeWhere(
+    (f) =>
+        f.name.toLowerCase().startsWith('pasted_file_') &&
+        f.name.toLowerCase().endsWith('.txt'),
+  );
+
+  return ComposerPasteResult(
+    text: text,
+    files: files,
+    blockedFileNames: blocked,
+  );
 }
 
 Future<String?> _readFlutterText() async {
@@ -184,34 +229,50 @@ Future<PastedFile?> _readPasteboardImage() async {
   }
 }
 
-Future<List<PastedFile>> _readPasteboardFiles() async {
+class _PathReadResult {
+  const _PathReadResult({this.files = const [], this.blockedNames = const []});
+
+  final List<PastedFile> files;
+  final List<String> blockedNames;
+}
+
+Future<_PathReadResult> _readPasteboardFiles() async {
   try {
     final paths = await Pasteboard.files();
-    if (paths.isEmpty) return const [];
+    if (paths.isEmpty) return const _PathReadResult();
     final out = <PastedFile>[];
+    final blocked = <String>[];
     for (final path in paths) {
       if (path.isEmpty) continue;
+      final name = p.basename(path);
+      final mime = _mimeFromName(name);
+      if (!_isSupportedAttachment(name, mime)) continue;
       final file = File(path);
-      if (!file.existsSync()) continue;
-      try {
-        final bytes = await file.readAsBytes();
-        if (bytes.isEmpty) continue;
-        final name = p.basename(path);
-        final mime = _mimeFromName(name);
-        if (!_isSupportedAttachment(name, mime)) continue;
-        out.add(PastedFile(name: name, bytes: bytes, mimeType: mime));
-      } catch (_) {
+      if (!file.existsSync()) {
+        blocked.add(name);
         continue;
       }
+      try {
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) {
+          blocked.add(name);
+          continue;
+        }
+        out.add(PastedFile(name: name, bytes: bytes, mimeType: mime));
+      } catch (_) {
+        // Sandbox often blocks reads of Finder-copied paths.
+        blocked.add(name);
+      }
     }
-    return out;
+    return _PathReadResult(files: out, blockedNames: blocked);
   } catch (_) {
-    return const [];
+    return const _PathReadResult();
   }
 }
 
-Future<List<PastedFile>> _readFilesFromUris(ClipboardReader reader) async {
+Future<_PathReadResult> _readFilesFromUris(ClipboardReader reader) async {
   final out = <PastedFile>[];
+  final blocked = <String>[];
   for (final item in reader.items) {
     if (!item.canProvide(Formats.fileUri)) continue;
     Uri? uri;
@@ -224,22 +285,28 @@ Future<List<PastedFile>> _readFilesFromUris(ClipboardReader reader) async {
 
     final path = _safeFilePath(uri);
     if (path == null) continue;
+    final name = p.basename(path);
+    final mime = _mimeFromName(name);
+    // Only accept image/document types we already support.
+    if (!_isSupportedAttachment(name, mime)) continue;
     final file = File(path);
-    if (!file.existsSync()) continue;
+    if (!file.existsSync()) {
+      blocked.add(name);
+      continue;
+    }
 
     try {
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) continue;
-      final name = p.basename(path);
-      final mime = _mimeFromName(name);
-      // Only accept image/document types we already support.
-      if (!_isSupportedAttachment(name, mime)) continue;
+      if (bytes.isEmpty) {
+        blocked.add(name);
+        continue;
+      }
       out.add(PastedFile(name: name, bytes: bytes, mimeType: mime));
     } catch (_) {
-      continue;
+      blocked.add(name);
     }
   }
-  return out;
+  return _PathReadResult(files: out, blockedNames: blocked);
 }
 
 String? _safeFilePath(Uri uri) {

@@ -177,11 +177,12 @@ class AttachmentUploader {
         ApiConstants.filesPath,
         data: form,
         options: Options(
+          // Critical: leave contentType unset so Dio attaches the multipart
+          // boundary for FormData. A global application/json breaks uploads.
+          contentType: null,
           headers: {
             'Authorization': 'Bearer $apiKey',
             'Accept': 'application/json',
-            // Let Dio set multipart Content-Type with boundary.
-            Headers.contentTypeHeader: null,
           },
           // Document parsing can take a while after upload finishes.
           receiveTimeout: const Duration(minutes: 10),
