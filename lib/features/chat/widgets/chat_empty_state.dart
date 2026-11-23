@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_logo.dart';
 
 /// Centered empty chat greeting (DeepSeek-style).
 class ChatEmptyState extends StatelessWidget {
@@ -15,11 +16,7 @@ class ChatEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.waves, // whale logo placeholder
-              size: 56,
-              color: AppColors.primary,
-            ),
+            AppLogo(size: 72, borderRadius: 18),
             SizedBox(height: 20),
             Text(
               AppConstants.emptyGreeting,

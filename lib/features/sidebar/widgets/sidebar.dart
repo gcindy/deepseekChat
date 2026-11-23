@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../auth/widgets/account_pill.dart';
 import '../../chat/models/chat_group.dart';
 import '../../chat/models/chat_session.dart';
@@ -54,18 +55,10 @@ class Sidebar extends ConsumerWidget {
                   8,
                 ),
                 child: collapsed
-                    ? const Icon(
-                        Icons.waves,
-                        color: AppColors.primary,
-                        size: 22,
-                      )
+                    ? const Center(child: AppLogo(size: 22))
                     : Row(
                         children: [
-                          const Icon(
-                            Icons.waves,
-                            color: AppColors.primary,
-                            size: 22,
-                          ),
+                          const AppLogo(size: 22),
                           const SizedBox(width: 8),
                           const Expanded(
                             child: Text(
