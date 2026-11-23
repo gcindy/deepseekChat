@@ -8,6 +8,10 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    // Keep the native title bar height; hide the title text only.
+    self.title = ""
+    self.titleVisibility = .hidden
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
