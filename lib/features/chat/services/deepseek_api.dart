@@ -1,16 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show Locale;
 
 import 'package:dio/dio.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../models/chat_message.dart';
-import '../models/token_usage.dart';
 import '../models/web_search.dart';
-import 'pricing.dart';
-import 'user_metadata.dart';
 
 /// One SSE delta from DeepSeek / OpenAI-compatible streaming.
 class ChatStreamChunk {
@@ -24,7 +20,6 @@ class ChatStreamChunk {
     this.citations,
     this.serverToolCalls,
     this.title,
-    this.usage,
   });
 
   final String? contentDelta;
@@ -46,9 +41,6 @@ class ChatStreamChunk {
 
   /// Conversation title from `title.enabled` (last chunk only).
   final String? title;
-
-  /// Token usage from the final SSE chunk (`stream_options.include_usage`).
-  final TokenUsage? usage;
 
   bool get isDone => finishReason != null;
   bool get hasText =>
@@ -180,11 +172,6 @@ class DeepSeekApi {
     bool webSearch = false,
     bool readUrl = false,
     bool enableTitle = false,
-    bool safetyCheck = true,
-    bool injectUserMetadata = true,
-    String userLocation = '',
-    Locale locale = const Locale('zh'),
-    String? userId,
     ChatMessage? prefixAssistant,
     CancelToken? cancelToken,
   }) async* {
@@ -219,19 +206,9 @@ class DeepSeekApi {
           (m.serverToolCalls != null && m.serverToolCalls!.isNotEmpty);
     }
 
-    final payloadMessages = <Map<String, dynamic>>[];
-    for (final m in messages.where(includeInPayload)) {
-      if (injectUserMetadata && m.isUser) {
-        payloadMessages.add(
-          UserMetadata.reminderMessage(
-            at: m.createdAt,
-            locale: locale,
-            location: userLocation,
-          ),
-        );
-      }
-      payloadMessages.add(m.toApiJson());
-    }
+    final payloadMessages = <Map<String, dynamic>>[
+      ...messages.where(includeInPayload).map((m) => m.toApiJson()),
+    ];
 
     if (usePrefix) {
       payloadMessages.add(prefixAssistant.toApiJson(asPrefix: true));
@@ -241,17 +218,7 @@ class DeepSeekApi {
       'model': model,
       'messages': payloadMessages,
       'stream': true,
-      'stream_options': {'include_usage': true},
     };
-
-    if (safetyCheck) {
-      body['safety_check'] = {'level': 'high'};
-    }
-
-    final sanitizedUserId = UserMetadata.sanitizeUserId(userId);
-    if (sanitizedUserId != null) {
-      body['user_id'] = sanitizedUserId;
-    }
 
     // Native conversation title — only on the first turn (caller-gated).
     // Incompatible with chat-prefix continuation; title is not billed.
@@ -337,23 +304,8 @@ class DeepSeekApi {
             throw DeepSeekApiException(msg);
           }
 
-          TokenUsage? usage;
-          final usageRaw = json['usage'];
-          if (usageRaw is Map) {
-            final parsed =
-                TokenUsage.fromApiJson(Map<String, dynamic>.from(usageRaw));
-            usage = parsed.copyWith(
-              estimatedCostUsd: DeepSeekPricing.costUsdForUsage(parsed),
-            );
-          }
-
           final choices = json['choices'] as List<dynamic>?;
-          if (choices == null || choices.isEmpty) {
-            if (usage != null) {
-              yield ChatStreamChunk(usage: usage);
-            }
-            continue;
-          }
+          if (choices == null || choices.isEmpty) continue;
 
           final choice = choices.first as Map<String, dynamic>;
           final delta = choice['delta'] as Map<String, dynamic>? ?? {};
@@ -362,10 +314,6 @@ class DeepSeekApi {
           final content = delta['content'] as String?;
           final reasoning = delta['reasoning_content'] as String?;
           final title = delta['title'] as String?;
-          final refusal = delta['refusal'] as String? ??
-              (choice['message'] is Map
-                  ? (choice['message'] as Map)['refusal'] as String?
-                  : null);
 
           SearchActivity? activity;
           List<WebSource>? liveSources;
@@ -437,27 +385,19 @@ class DeepSeekApi {
               (finalSources != null && finalSources.isNotEmpty) ||
               (citations != null && citations.isNotEmpty) ||
               (toolCalls != null && toolCalls.isNotEmpty) ||
-              (title != null && title.isNotEmpty) ||
-              usage != null ||
-              (refusal != null && refusal.isNotEmpty)) {
+              (title != null && title.isNotEmpty)) {
             yield ChatStreamChunk(
               contentDelta: content,
               reasoningDelta: reasoning,
               finishReason: finish,
-              rawError: finish == 'content_filter'
-                  ? (refusal?.isNotEmpty == true
-                      ? refusal
-                      : '内容未通过安全审核')
-                  : null,
               searchActivity: activity,
               sources: finalSources,
               citations: citations,
               serverToolCalls: toolCalls,
               title: title,
-              usage: usage,
             );
           }
-          // Keep reading until [DONE]: title / usage may trail finish_reason.
+          // Keep reading until [DONE]: title may trail the finish_reason chunk.
         } on DeepSeekApiException {
           rethrow;
         } on FormatException {
@@ -505,17 +445,6 @@ class DeepSeekApi {
 
     if (status == 401) {
       return DeepSeekApiException('API Key 无效或已过期，请重新配置', statusCode: status);
-    }
-
-    if (status == 400 &&
-        (lower.contains('content exists risk') ||
-            lower.contains('content_filter') ||
-            lower.contains('safety') ||
-            lower.contains('moderation'))) {
-      return DeepSeekApiException(
-        '内容未通过安全审核，请修改后重试',
-        statusCode: status,
-      );
     }
 
     if (status == 402 || tokenLimit) {
