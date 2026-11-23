@@ -36,12 +36,12 @@ EXTERNAL SOURCES:
     :path: Flutter/ephemeral/.symlinks/plugins/record_darwin/darwin
 
 SPEC CHECKSUMS:
-  audio_session: eaca2512cf2b39212d724f35d11f46180ad3a33e
-  file_picker: 7584aae6fa07a041af2b36a2655122d42f578c1a
-  file_selector_macos: 9e9e068e90ebee155097d00e89ae91edb2374db7
+  audio_session: 728ae3823d914f809c485d390274861a24b0904e
+  file_picker: e716a70a9fe5fd9e09ebc922d7541464289443af
+  file_selector_macos: 3e56eaea051180007b900eacb006686fd54da150
   FlutterMacOS: d0db08ddef1a9af05a5ec4b724367152bb0500b1
-  just_audio: 4e391f57b79cad2b0674030a00453ca5ce817eed
-  record_darwin: 4af4f79edec94b4b8356a7a43b0def39d807d3ea
+  just_audio: a42c63806f16995daf5b219ae1d679deb76e6a79
+  record_darwin: 41fe82171e943cd04ae52e55663e620c5b16f193
 
 PODFILE CHECKSUM: 54d867c82ac51cbd61b565781b9fada492027009
 
