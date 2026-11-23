@@ -87,6 +87,7 @@ class ChatMessage {
 
   bool get isUser => role == ChatRole.user;
   bool get isAssistant => role == ChatRole.assistant;
+  bool get isSummary => coversMessageIds.isNotEmpty;
   bool get isStreaming => status == MessageStatus.streaming;
   bool get hasError => status == MessageStatus.error;
   bool get hasAttachments => attachments.isNotEmpty;
@@ -153,6 +154,13 @@ class ChatMessage {
   /// When [asPrefix] is true, marks this assistant message for Beta
   /// chat-prefix continuation (`prefix: true`).
   Map<String, dynamic> toApiJson({bool asPrefix = false}) {
+    if (isSummary) {
+      return {
+        'role': 'user',
+        'content': '【对话摘要 — 以下为更早轮次的压缩结果，请据此继续】\n$content',
+      };
+    }
+
     final Map<String, dynamic> payload;
     if (!hasAttachments) {
       payload = {

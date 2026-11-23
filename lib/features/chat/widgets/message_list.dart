@@ -113,7 +113,7 @@ class _MessageListState extends ConsumerState<MessageList> {
     );
 
     final fingerprint =
-        '${session?.activeLeafId}|${messages.map((m) => '${m.id}:${m.content.length}:${m.status.name}').join('|')}';
+        '${session?.activeLeafId}|${messages.map((m) => '${m.id}:${m.content.length}:${m.status.name}:${m.summaryExpanded}:${m.coversMessageIds.length}').join('|')}';
 
     if (fingerprint != _lastFingerprint) {
       _lastFingerprint = fingerprint;

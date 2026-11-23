@@ -210,6 +210,9 @@ class DeepSeekApi {
     }
 
     bool includeInPayload(ChatMessage m) {
+      if (m.isSummary) {
+        return m.content.trim().isNotEmpty;
+      }
       if (m.role == ChatRole.system) return false;
       if (m.status == MessageStatus.error) return false;
       if (m.excludedFromContext) return false;
@@ -464,6 +467,89 @@ class DeepSeekApi {
           // Ignore malformed partial JSON; wait for more bytes.
         }
       }
+    }
+  }
+
+
+  Future<String> summarizeTranscript({
+    required String apiKey,
+    required List<ChatMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    if (apiKey.trim().isEmpty) {
+      throw DeepSeekApiException('请先配置 DeepSeek API Key');
+    }
+    if (messages.isEmpty) {
+      throw DeepSeekApiException('没有可压缩的消息');
+    }
+
+    final transcript = StringBuffer();
+    for (final message in messages) {
+      if (message.isSummary) {
+        transcript.writeln('摘要: ${message.content.trim()}');
+        continue;
+      }
+      final label = message.isUser
+          ? '用户'
+          : (message.isAssistant ? '助手' : '系统');
+      final body = message.content.trim();
+      final attachmentNote = message.hasAttachments
+          ? ' [附件: ${message.attachments.map((a) => a.name).join(', ')}]'
+          : '';
+      if (body.isEmpty && attachmentNote.isEmpty) continue;
+      transcript.writeln('$label: $body$attachmentNote');
+    }
+
+    final text = transcript.toString().trim();
+    if (text.isEmpty) {
+      throw DeepSeekApiException('没有可压缩的文本内容');
+    }
+
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        ApiConstants.chatCompletionsPath,
+        data: {
+          'model': ApiConstants.modelChat,
+          'stream': false,
+          'messages': [
+            {
+              'role': 'system',
+              'content':
+                  '你是会话压缩器。把多轮对话压成一段中立摘要，保留：用户目标与约束、已确认的事实/结论/决定、未决问题与待办、关键专有名词/数字/链接。不要续写、不要客套。输出纯文本，200–400 字为宜。',
+            },
+            {
+              'role': 'user',
+              'content': '请压缩以下对话：\n\n$text',
+            },
+          ],
+        },
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $apiKey',
+            'Accept': 'application/json',
+          },
+        ),
+        cancelToken: cancelToken,
+      );
+
+      final data = response.data;
+      final choices = data?['choices'];
+      if (choices is! List || choices.isEmpty) {
+        throw DeepSeekApiException('摘要生成失败：空响应');
+      }
+      final choice = choices.first;
+      if (choice is! Map) {
+        throw DeepSeekApiException('摘要生成失败：响应格式错误');
+      }
+      final message = choice['message'];
+      final content = message is Map ? message['content']?.toString() : null;
+      final summary = content?.trim() ?? '';
+      if (summary.isEmpty) {
+        throw DeepSeekApiException('摘要生成失败：模型返回为空');
+      }
+      return summary;
+    } on DioException catch (e) {
+      throw _mapDioException(e);
     }
   }
 

@@ -34,6 +34,7 @@ class ChatState {
     this.activeSessionId,
     this.isGenerating = false,
     this.isResuming = false,
+    this.isCompressing = false,
     this.jumpToMessageId,
   });
 
@@ -44,6 +45,9 @@ class ChatState {
 
   /// True while recovering an interrupted stream (UI hint).
   final bool isResuming;
+
+  /// True while an LLM summary compression request is in flight.
+  final bool isCompressing;
 
   /// One-shot scroll target for the message outline navigator.
   final String? jumpToMessageId;
@@ -70,6 +74,7 @@ class ChatState {
     String? activeSessionId,
     bool? isGenerating,
     bool? isResuming,
+    bool? isCompressing,
     String? jumpToMessageId,
     bool clearActive = false,
     bool clearJumpToMessage = false,
@@ -82,6 +87,7 @@ class ChatState {
           : (activeSessionId ?? this.activeSessionId),
       isGenerating: isGenerating ?? this.isGenerating,
       isResuming: isResuming ?? this.isResuming,
+      isCompressing: isCompressing ?? this.isCompressing,
       jumpToMessageId: clearJumpToMessage
           ? null
           : (jumpToMessageId ?? this.jumpToMessageId),
@@ -313,7 +319,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final attachmentState = ref.read(attachmentProvider);
     final List<ChatAttachment> pendingAttachments = attachmentState.items;
 
-    if (state.isGenerating) return;
+    if (state.isGenerating || state.isCompressing) return;
     if (text.isEmpty && pendingAttachments.isEmpty) return;
     if (pendingAttachments.isNotEmpty &&
         (!attachmentState.allReady || attachmentState.anyFailed)) {
@@ -630,11 +636,12 @@ class ChatNotifier extends Notifier<ChatState> {
 
   /// Hard-delete [messageId] and all descendants; re-anchor the active leaf.
   void deleteMessage(String messageId) {
-    if (state.isGenerating) return;
+    if (state.isGenerating || state.isCompressing) return;
     final session = state.activeSession;
     if (session == null) return;
     final target = MessageTree.byId(session.messages, messageId);
     if (target == null || target.isStreaming) return;
+    if (target.isSummary) return;
 
     final result = MessageTree.deleteSubtree(
       all: session.messages,
@@ -651,6 +658,164 @@ class ChatNotifier extends Notifier<ChatState> {
       ),
       persistImmediate: true,
     );
+  }
+
+
+  bool canCompressUpTo(String messageId) {
+    final session = state.activeSession;
+    if (session == null) return false;
+    if (state.isGenerating || state.isCompressing) return false;
+    return MessageTree.canCompressUpTo(
+      all: session.messages,
+      activeLeafId: session.activeLeafId,
+      endMessageId: messageId,
+    );
+  }
+
+  Future<String?> compressUpTo(String messageId) async {
+    if (state.isGenerating || state.isCompressing) return null;
+    final session = state.activeSession;
+    if (session == null) return null;
+
+    final covered = MessageTree.compressibleRange(
+      all: session.messages,
+      activeLeafId: session.activeLeafId,
+      endMessageId: messageId,
+    );
+    if (covered.length < 2) return '至少需要 2 条消息才能压缩';
+
+    final apiKey = ref.read(settingsProvider).resolvedApiKey;
+    if (apiKey.trim().isEmpty) return '请先配置 DeepSeek API Key';
+
+    final beforeTokens = MessageTree.estimateTokens(covered);
+    state = state.copyWith(isCompressing: true);
+    try {
+      final summaryText =
+          await ref.read(deepSeekApiProvider).summarizeTranscript(
+                apiKey: apiKey,
+                messages: covered,
+              );
+
+      final live = state.activeSession;
+      if (live == null || live.id != session.id) {
+        return '会话已切换，压缩已取消';
+      }
+
+      final result = MessageTree.compressUpTo(
+        all: live.messages,
+        activeLeafId: live.activeLeafId,
+        endMessageId: messageId,
+        summaryId: _uuid.v4(),
+        summaryContent: summaryText,
+      );
+      if (result == null) return '无法压缩该段对话';
+
+      final afterTokens = MessageTree.estimateTokens([result.summary]);
+      _replaceSession(
+        live.copyWith(
+          messages: result.messages,
+          activeLeafId: result.activeLeafId,
+          updatedAt: DateTime.now(),
+        ),
+        persistImmediate: true,
+      );
+      return '已压缩 ${result.covered.length} 条 · 约 $beforeTokens→$afterTokens tokens';
+    } on DeepSeekApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '压缩失败：$e';
+    } finally {
+      state = state.copyWith(isCompressing: false);
+    }
+  }
+
+  void decompressSummary(String summaryId) {
+    if (state.isGenerating || state.isCompressing) return;
+    final session = state.activeSession;
+    if (session == null) return;
+
+    final result = MessageTree.decompress(
+      all: session.messages,
+      summaryId: summaryId,
+      activeLeafId: session.activeLeafId,
+    );
+    if (result == null) return;
+
+    _replaceSession(
+      session.copyWith(
+        messages: result.messages,
+        activeLeafId: result.activeLeafId,
+        updatedAt: DateTime.now(),
+      ),
+      persistImmediate: true,
+    );
+  }
+
+  void setSummaryExpanded(String summaryId, {required bool expanded}) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final index = session.messages.indexWhere((m) => m.id == summaryId);
+    if (index < 0) return;
+    final message = session.messages[index];
+    if (!message.isSummary || message.summaryExpanded == expanded) return;
+
+    final messages = [...session.messages];
+    messages[index] = message.copyWith(summaryExpanded: expanded);
+    _replaceSession(
+      session.copyWith(messages: messages, updatedAt: DateTime.now()),
+      persistImmediate: true,
+    );
+  }
+
+  void toggleSummaryExpanded(String summaryId) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final message = MessageTree.byId(session.messages, summaryId);
+    if (message == null || !message.isSummary) return;
+    setSummaryExpanded(summaryId, expanded: !message.summaryExpanded);
+  }
+
+  Future<String?> regenerateSummary(String summaryId) async {
+    if (state.isGenerating || state.isCompressing) return null;
+    final session = state.activeSession;
+    if (session == null) return null;
+    final summary = MessageTree.byId(session.messages, summaryId);
+    if (summary == null || !summary.isSummary) return null;
+
+    final covered = MessageTree.coveredMessages(session.messages, summary);
+    if (covered.length < 2) return '原文不足，无法重新生成';
+
+    final apiKey = ref.read(settingsProvider).resolvedApiKey;
+    if (apiKey.trim().isEmpty) return '请先配置 DeepSeek API Key';
+
+    state = state.copyWith(isCompressing: true);
+    try {
+      final summaryText =
+          await ref.read(deepSeekApiProvider).summarizeTranscript(
+                apiKey: apiKey,
+                messages: covered,
+              );
+      final live = state.activeSession;
+      if (live == null || live.id != session.id) {
+        return '会话已切换，已取消';
+      }
+      final index = live.messages.indexWhere((m) => m.id == summaryId);
+      if (index < 0) return '摘要节点已不存在';
+
+      final messages = [...live.messages];
+      messages[index] = messages[index].copyWith(content: summaryText);
+      _replaceSession(
+        live.copyWith(messages: messages, updatedAt: DateTime.now()),
+        persistImmediate: true,
+      );
+      return '摘要已更新';
+    } on DeepSeekApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return '重新生成失败：$e';
+    } finally {
+      state = state.copyWith(isCompressing: false);
+    }
   }
 
   /// Fork the current visible path into a new standalone session (ChatGPT-style).
@@ -671,6 +836,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final cloned = MessageTree.clonePathAsLinear(
       path,
       newId: _uuid.v4,
+      all: session.messages,
     );
     final now = DateTime.now();
     final titleBase = session.title == '新对话'

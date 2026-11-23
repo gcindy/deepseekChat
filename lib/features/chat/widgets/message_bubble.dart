@@ -12,6 +12,7 @@ import '../providers/settings_provider.dart';
 import '../services/pricing.dart';
 import 'branch_navigator.dart';
 import 'markdown_content.dart';
+import 'summary_bubble.dart';
 
 class MessageBubble extends ConsumerWidget {
   const MessageBubble({
@@ -31,6 +32,9 @@ class MessageBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (message.isSummary) {
+      return SummaryBubble(message: message);
+    }
     if (message.isUser) {
       return _UserBubble(
         message: message,
@@ -219,6 +223,19 @@ class _UserBubble extends ConsumerWidget {
                                   ),
                                 );
                               },
+                            ),
+                          if (!isGenerating &&
+                              ref
+                                  .read(chatProvider.notifier)
+                                  .canCompressUpTo(message.id))
+                            _ActionIcon(
+                              tooltip: '压缩至此（含本条）',
+                              icon: Icons.compress_rounded,
+                              onPressed: () => runContextCompress(
+                                context,
+                                ref,
+                                messageId: message.id,
+                              ),
                             ),
                           _ActionIcon(
                             tooltip: excluded ? '重新纳入上下文' : '排除出上下文',
