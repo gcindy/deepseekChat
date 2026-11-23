@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -220,11 +221,25 @@ class _NewChatButton extends StatelessWidget {
   final VoidCallback onPressed;
   final bool collapsed;
 
+  static String get _newChatLabel {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+        return '开启新对话 (⌘N)';
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+        return '开启新对话 (Ctrl+N)';
+      default:
+        return '开启新对话';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final label = _newChatLabel;
+
     if (collapsed) {
       return Tooltip(
-        message: '开启新对话',
+        message: label,
         child: Material(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(12),
@@ -245,32 +260,35 @@ class _NewChatButton extends StatelessWidget {
       );
     }
 
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onPressed,
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        child: Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.add, size: 18, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                '开启新对话',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.add, size: 18, color: AppColors.primary),
+                SizedBox(width: 8),
+                Text(
+                  '开启新对话',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
