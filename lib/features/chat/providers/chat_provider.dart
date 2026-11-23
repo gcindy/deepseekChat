@@ -1,0 +1,469 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/network/dio_client.dart';
+import '../models/chat_message.dart';
+import '../models/chat_session.dart';
+import '../models/chat_attachment.dart';
+import '../services/deepseek_api.dart';
+import '../services/session_repository.dart';
+import 'attachment_provider.dart';
+import 'composer_provider.dart';
+import 'settings_provider.dart';
+
+const _uuid = Uuid();
+
+class ChatState {
+  const ChatState({
+    this.sessions = const [],
+    this.activeSessionId,
+    this.isGenerating = false,
+  });
+
+  final List<ChatSession> sessions;
+  final String? activeSessionId;
+  final bool isGenerating;
+
+  ChatSession? get activeSession {
+    if (activeSessionId == null) return null;
+    for (final session in sessions) {
+      if (session.id == activeSessionId) return session;
+    }
+    return null;
+  }
+
+  ChatState copyWith({
+    List<ChatSession>? sessions,
+    String? activeSessionId,
+    bool? isGenerating,
+    bool clearActive = false,
+  }) {
+    return ChatState(
+      sessions: sessions ?? this.sessions,
+      activeSessionId:
+          clearActive ? null : (activeSessionId ?? this.activeSessionId),
+      isGenerating: isGenerating ?? this.isGenerating,
+    );
+  }
+}
+
+class ChatNotifier extends Notifier<ChatState> {
+  CancelToken? _cancelToken;
+  bool _deepThinkForCurrent = false;
+  bool _webSearchForCurrent = false;
+  Timer? _persistTimer;
+
+  @override
+  ChatState build() {
+    ref.onDispose(() {
+      _cancelToken?.cancel('disposed');
+      _persistTimer?.cancel();
+    });
+
+    final cached = SessionRepository.load();
+    if (cached.sessions.isNotEmpty) {
+      return ChatState(
+        sessions: cached.sessions,
+        activeSessionId: cached.activeSessionId,
+      );
+    }
+
+    final now = DateTime.now();
+    final session = ChatSession(
+      id: _uuid.v4(),
+      title: '新对话',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final initial = ChatState(
+      sessions: [session],
+      activeSessionId: session.id,
+    );
+    // Persist the first empty session so relaunch keeps the same id.
+    unawaited(
+      SessionRepository.save(
+        sessions: initial.sessions,
+        activeSessionId: initial.activeSessionId,
+      ),
+    );
+    return initial;
+  }
+
+  void selectSession(String id) {
+    if (state.isGenerating) {
+      stopGeneration();
+    }
+    state = state.copyWith(activeSessionId: id);
+    _persist(immediate: true);
+  }
+
+  void createSession() {
+    if (state.isGenerating) {
+      stopGeneration();
+    }
+    final now = DateTime.now();
+    final session = ChatSession(
+      id: _uuid.v4(),
+      title: '新对话',
+      createdAt: now,
+      updatedAt: now,
+    );
+    state = state.copyWith(
+      sessions: [session, ...state.sessions],
+      activeSessionId: session.id,
+    );
+    _persist(immediate: true);
+  }
+
+  void deleteSession(String id) {
+    if (state.activeSessionId == id && state.isGenerating) {
+      stopGeneration();
+    }
+    final remaining =
+        state.sessions.where((session) => session.id != id).toList();
+    final nextActive = state.activeSessionId == id
+        ? (remaining.isEmpty ? null : remaining.first.id)
+        : state.activeSessionId;
+
+    state = ChatState(
+      sessions: remaining,
+      activeSessionId: nextActive,
+      isGenerating: state.activeSessionId == id ? false : state.isGenerating,
+    );
+    _persist(immediate: true);
+  }
+
+  Future<void> sendMessage(String rawText) async {
+    final text = rawText.trim();
+    final attachmentState = ref.read(attachmentProvider);
+    final List<ChatAttachment> pendingAttachments = attachmentState.items;
+
+    if (state.isGenerating) return;
+    if (text.isEmpty && pendingAttachments.isEmpty) return;
+    if (pendingAttachments.isNotEmpty &&
+        (!attachmentState.allReady || attachmentState.anyFailed)) {
+      return;
+    }
+
+    var session = state.activeSession;
+    if (session == null) {
+      createSession();
+      session = state.activeSession!;
+    }
+
+    final composer = ref.read(composerProvider);
+    _deepThinkForCurrent = composer.deepThinkEnabled;
+    _webSearchForCurrent = composer.webSearchEnabled;
+
+    final attachments =
+        ref.read(attachmentProvider.notifier).takeReadyAttachments();
+
+    final now = DateTime.now();
+    final displayText = text.isNotEmpty
+        ? text
+        : (attachments.isEmpty ? '' : '请查看附件并回答。');
+    final userMessage = ChatMessage(
+      id: _uuid.v4(),
+      role: ChatRole.user,
+      content: displayText,
+      createdAt: now,
+      status: MessageStatus.completed,
+      attachments: attachments,
+    );
+    final assistantId = _uuid.v4();
+    final assistantMessage = ChatMessage(
+      id: assistantId,
+      role: ChatRole.assistant,
+      content: '',
+      createdAt: now,
+      status: MessageStatus.streaming,
+    );
+
+    final titleSource = text.isNotEmpty
+        ? text
+        : (attachments.isNotEmpty ? attachments.first.name : '新对话');
+    final title = session.title == '新对话'
+        ? (titleSource.length > 24
+            ? '${titleSource.substring(0, 24)}…'
+            : titleSource)
+        : session.title;
+
+    _replaceSession(
+      session.copyWith(
+        title: title,
+        updatedAt: now,
+        messages: [...session.messages, userMessage, assistantMessage],
+      ),
+      isGenerating: true,
+      persistImmediate: true,
+    );
+
+    await _streamAssistant(
+      sessionId: session.id,
+      assistantId: assistantId,
+      history: [...session.messages, userMessage],
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+    );
+  }
+
+  Future<void> retryLast() async {
+    if (state.isGenerating) return;
+    final session = state.activeSession;
+    if (session == null || session.messages.isEmpty) return;
+
+    final messages = [...session.messages];
+    // Drop trailing failed / empty assistant reply.
+    while (messages.isNotEmpty && messages.last.isAssistant) {
+      final last = messages.last;
+      if (last.hasError ||
+          last.status == MessageStatus.cancelled ||
+          last.content.isEmpty) {
+        messages.removeLast();
+      } else {
+        break;
+      }
+    }
+
+    if (messages.isEmpty || !messages.last.isUser) return;
+
+    final userMessage = messages.last;
+    final assistantId = _uuid.v4();
+    final assistantMessage = ChatMessage(
+      id: assistantId,
+      role: ChatRole.assistant,
+      content: '',
+      createdAt: DateTime.now(),
+      status: MessageStatus.streaming,
+    );
+
+    _replaceSession(
+      session.copyWith(
+        updatedAt: DateTime.now(),
+        messages: [...messages, assistantMessage],
+      ),
+      isGenerating: true,
+      persistImmediate: true,
+    );
+
+    await _streamAssistant(
+      sessionId: session.id,
+      assistantId: assistantId,
+      history: messages,
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+    );
+
+    // Silence unused warning if analyzer is picky — userMessage kept for clarity.
+    assert(userMessage.isUser);
+  }
+
+  void stopGeneration() {
+    _cancelToken?.cancel('user_stopped');
+    _cancelToken = null;
+
+    final session = state.activeSession;
+    if (session == null) {
+      state = state.copyWith(isGenerating: false);
+      return;
+    }
+
+    final messages = session.messages.map((m) {
+      if (m.isStreaming) {
+        return m.copyWith(
+          status: m.content.isEmpty && (m.reasoningContent ?? '').isEmpty
+              ? MessageStatus.cancelled
+              : MessageStatus.cancelled,
+        );
+      }
+      return m;
+    }).toList();
+
+    _replaceSession(
+      session.copyWith(messages: messages, updatedAt: DateTime.now()),
+      isGenerating: false,
+      persistImmediate: true,
+    );
+  }
+
+  Future<void> _streamAssistant({
+    required String sessionId,
+    required String assistantId,
+    required List<ChatMessage> history,
+    required bool deepThink,
+    required bool webSearch,
+  }) async {
+    final api = ref.read(deepSeekApiProvider);
+    final apiKey = ref.read(settingsProvider).resolvedApiKey;
+    _cancelToken = CancelToken();
+
+    var content = '';
+    var reasoning = '';
+
+    try {
+      final stream = api.streamChat(
+        apiKey: apiKey,
+        messages: history,
+        deepThink: deepThink,
+        webSearch: webSearch,
+        cancelToken: _cancelToken,
+      );
+
+      await for (final chunk in stream) {
+        if (state.activeSessionId != sessionId) break;
+
+        if (chunk.contentDelta != null) {
+          content += chunk.contentDelta!;
+        }
+        if (chunk.reasoningDelta != null) {
+          reasoning += chunk.reasoningDelta!;
+        }
+
+        _patchAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          content: content,
+          reasoning: reasoning.isEmpty ? null : reasoning,
+          status: MessageStatus.streaming,
+        );
+      }
+
+      if (state.activeSessionId == sessionId) {
+        _patchAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          content: content,
+          reasoning: reasoning.isEmpty ? null : reasoning,
+          status: MessageStatus.completed,
+          persistImmediate: true,
+        );
+      }
+      state = state.copyWith(isGenerating: false);
+      _persist(immediate: true);
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e) || e.type == DioExceptionType.cancel) {
+        // stopGeneration already updated status.
+        state = state.copyWith(isGenerating: false);
+        _persist(immediate: true);
+        return;
+      }
+      _failAssistant(
+        sessionId: sessionId,
+        assistantId: assistantId,
+        content: content,
+        reasoning: reasoning,
+        message: '网络连接失败，请检查网络后重试',
+      );
+    } on DeepSeekApiException catch (e) {
+      _failAssistant(
+        sessionId: sessionId,
+        assistantId: assistantId,
+        content: content,
+        reasoning: reasoning,
+        message: e.message,
+      );
+    } catch (e) {
+      _failAssistant(
+        sessionId: sessionId,
+        assistantId: assistantId,
+        content: content,
+        reasoning: reasoning,
+        message: '发生未知错误：$e',
+      );
+    } finally {
+      _cancelToken = null;
+      if (state.isGenerating) {
+        state = state.copyWith(isGenerating: false);
+        _persist(immediate: true);
+      }
+    }
+  }
+
+  void _failAssistant({
+    required String sessionId,
+    required String assistantId,
+    required String content,
+    required String reasoning,
+    required String message,
+  }) {
+    _patchAssistant(
+      sessionId: sessionId,
+      assistantId: assistantId,
+      content: content,
+      reasoning: reasoning.isEmpty ? null : reasoning,
+      status: MessageStatus.error,
+      errorMessage: message,
+      persistImmediate: true,
+    );
+    state = state.copyWith(isGenerating: false);
+  }
+
+  void _patchAssistant({
+    required String sessionId,
+    required String assistantId,
+    required String content,
+    String? reasoning,
+    required MessageStatus status,
+    String? errorMessage,
+    bool persistImmediate = false,
+  }) {
+    final sessions = state.sessions.map((session) {
+      if (session.id != sessionId) return session;
+      final messages = session.messages.map((m) {
+        if (m.id != assistantId) return m;
+        return m.copyWith(
+          content: content,
+          reasoningContent: reasoning,
+          status: status,
+          errorMessage: errorMessage,
+          clearError: errorMessage == null && status != MessageStatus.error,
+        );
+      }).toList();
+      return session.copyWith(
+        messages: messages,
+        updatedAt: DateTime.now(),
+      );
+    }).toList();
+
+    state = state.copyWith(sessions: sessions);
+    _persist(immediate: persistImmediate);
+  }
+
+  void _replaceSession(
+    ChatSession session, {
+    bool? isGenerating,
+    bool persistImmediate = false,
+  }) {
+    final sessions = state.sessions
+        .map((s) => s.id == session.id ? session : s)
+        .toList();
+    state = state.copyWith(
+      sessions: sessions,
+      isGenerating: isGenerating,
+    );
+    _persist(immediate: persistImmediate);
+  }
+
+  void _persist({bool immediate = false}) {
+    _persistTimer?.cancel();
+    if (immediate) {
+      unawaited(_persistNow());
+      return;
+    }
+    _persistTimer = Timer(const Duration(milliseconds: 400), () {
+      unawaited(_persistNow());
+    });
+  }
+
+  Future<void> _persistNow() {
+    return SessionRepository.save(
+      sessions: state.sessions,
+      activeSessionId: state.activeSessionId,
+    );
+  }
+}
+
+final chatProvider = NotifierProvider<ChatNotifier, ChatState>(ChatNotifier.new);
