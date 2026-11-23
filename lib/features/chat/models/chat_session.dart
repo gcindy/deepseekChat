@@ -7,6 +7,7 @@ class ChatSession {
     required this.createdAt,
     required this.updatedAt,
     this.messages = const [],
+    this.pinned = false,
   });
 
   final String id;
@@ -14,6 +15,7 @@ class ChatSession {
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<ChatMessage> messages;
+  final bool pinned;
 
   bool get isEmpty => messages.isEmpty;
 
@@ -23,6 +25,7 @@ class ChatSession {
     DateTime? createdAt,
     DateTime? updatedAt,
     List<ChatMessage>? messages,
+    bool? pinned,
   }) {
     return ChatSession(
       id: id ?? this.id,
@@ -30,6 +33,7 @@ class ChatSession {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       messages: messages ?? this.messages,
+      pinned: pinned ?? this.pinned,
     );
   }
 
@@ -39,6 +43,7 @@ class ChatSession {
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'messages': messages.map((m) => m.toJson()).toList(),
+        'pinned': pinned,
       };
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
@@ -50,6 +55,7 @@ class ChatSession {
       messages: (json['messages'] as List<dynamic>? ?? [])
           .map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
+      pinned: json['pinned'] as bool? ?? false,
     );
   }
 }

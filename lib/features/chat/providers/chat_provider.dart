@@ -21,11 +21,15 @@ class ChatState {
     this.sessions = const [],
     this.activeSessionId,
     this.isGenerating = false,
+    this.jumpToMessageId,
   });
 
   final List<ChatSession> sessions;
   final String? activeSessionId;
   final bool isGenerating;
+
+  /// One-shot scroll target for the message outline navigator.
+  final String? jumpToMessageId;
 
   ChatSession? get activeSession {
     if (activeSessionId == null) return null;
@@ -39,7 +43,9 @@ class ChatState {
     List<ChatSession>? sessions,
     String? activeSessionId,
     bool? isGenerating,
+    String? jumpToMessageId,
     bool clearActive = false,
+    bool clearJumpToMessage = false,
   }) {
     return ChatState(
       sessions: sessions ?? this.sessions,
@@ -47,6 +53,9 @@ class ChatState {
           ? null
           : (activeSessionId ?? this.activeSessionId),
       isGenerating: isGenerating ?? this.isGenerating,
+      jumpToMessageId: clearJumpToMessage
+          ? null
+          : (jumpToMessageId ?? this.jumpToMessageId),
     );
   }
 }
@@ -67,7 +76,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final cached = SessionRepository.load();
     if (cached.sessions.isNotEmpty) {
       return ChatState(
-        sessions: cached.sessions,
+        sessions: _sortSessions(cached.sessions),
         activeSessionId: cached.activeSessionId,
       );
     }
@@ -110,7 +119,7 @@ class ChatNotifier extends Notifier<ChatState> {
       updatedAt: now,
     );
     state = state.copyWith(
-      sessions: [session, ...state.sessions],
+      sessions: _sortSessions([session, ...state.sessions]),
       activeSessionId: session.id,
     );
     _persist(immediate: true);
@@ -133,6 +142,48 @@ class ChatNotifier extends Notifier<ChatState> {
       isGenerating: state.activeSessionId == id ? false : state.isGenerating,
     );
     _persist(immediate: true);
+  }
+
+  void renameSession(String id, String rawTitle) {
+    final title = rawTitle.trim();
+    if (title.isEmpty) return;
+    final sessions = state.sessions.map((session) {
+      if (session.id != id) return session;
+      return session.copyWith(title: title, updatedAt: DateTime.now());
+    }).toList();
+    state = state.copyWith(sessions: _sortSessions(sessions));
+    _persist(immediate: true);
+  }
+
+  void togglePinSession(String id) {
+    final sessions = state.sessions.map((session) {
+      if (session.id != id) return session;
+      return session.copyWith(
+        pinned: !session.pinned,
+        updatedAt: DateTime.now(),
+      );
+    }).toList();
+    state = state.copyWith(sessions: _sortSessions(sessions));
+    _persist(immediate: true);
+  }
+
+  /// Request scroll-to a message inside the active transcript (consumed by UI).
+  void jumpToMessage(String messageId) {
+    state = state.copyWith(jumpToMessageId: messageId);
+  }
+
+  void clearJumpToMessage() {
+    if (state.jumpToMessageId == null) return;
+    state = state.copyWith(clearJumpToMessage: true);
+  }
+
+  static List<ChatSession> _sortSessions(List<ChatSession> sessions) {
+    final sorted = [...sessions];
+    sorted.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return sorted;
   }
 
   Future<void> sendMessage(String rawText) async {
@@ -437,7 +488,10 @@ class ChatNotifier extends Notifier<ChatState> {
     final sessions = state.sessions
         .map((s) => s.id == session.id ? session : s)
         .toList();
-    state = state.copyWith(sessions: sessions, isGenerating: isGenerating);
+    state = state.copyWith(
+      sessions: _sortSessions(sessions),
+      isGenerating: isGenerating,
+    );
     _persist(immediate: persistImmediate);
   }
 

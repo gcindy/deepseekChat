@@ -145,35 +145,62 @@ class Sidebar extends ConsumerWidget {
                                 ),
                               ),
                       )
-                    : ListView.builder(
+                    : ListView(
                         padding: EdgeInsets.fromLTRB(
                           collapsed ? 6 : 8,
                           0,
                           collapsed ? 6 : 8,
                           16,
                         ),
-                        itemCount: sessions.length,
-                        itemBuilder: (context, index) {
-                          final session = sessions[index];
-                          final selected =
-                              session.id == chatState.activeSessionId;
-                          return _SessionTile(
-                            session: session,
-                            selected: selected,
-                            collapsed: collapsed,
-                            onTap: () {
-                              ref
-                                  .read(chatProvider.notifier)
-                                  .selectSession(session.id);
-                              onSessionSelected?.call();
-                            },
-                            onDelete: () {
-                              ref
-                                  .read(chatProvider.notifier)
-                                  .deleteSession(session.id);
-                            },
-                          );
-                        },
+                        children: [
+                          for (final section in _groupSessions(sessions)) ...[
+                            if (!collapsed)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  8,
+                                  10,
+                                  8,
+                                  4,
+                                ),
+                                child: Text(
+                                  section.label,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            for (final session in section.sessions)
+                              _SessionTile(
+                                session: session,
+                                selected:
+                                    session.id == chatState.activeSessionId,
+                                collapsed: collapsed,
+                                onTap: () {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .selectSession(session.id);
+                                  onSessionSelected?.call();
+                                },
+                                onPin: () {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .togglePinSession(session.id);
+                                },
+                                onRename: () => _showRenameDialog(
+                                  context,
+                                  ref,
+                                  session,
+                                ),
+                                onDelete: () {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .deleteSession(session.id);
+                                },
+                              ),
+                          ],
+                        ],
                       ),
               ),
               const Divider(height: 1, color: AppColors.border),
@@ -185,6 +212,92 @@ class Sidebar extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _showRenameDialog(
+    BuildContext context,
+    WidgetRef ref,
+    ChatSession session,
+  ) async {
+    final controller = TextEditingController(text: session.title);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('重命名会话'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 40,
+            decoration: const InputDecoration(
+              hintText: '输入新标题',
+              counterText: '',
+            ),
+            onSubmitted: (value) => Navigator.of(ctx).pop(value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(controller.text),
+              child: const Text('保存'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null) return;
+    ref.read(chatProvider.notifier).renameSession(session.id, result);
+  }
+}
+
+class _SessionSection {
+  const _SessionSection({required this.label, required this.sessions});
+
+  final String label;
+  final List<ChatSession> sessions;
+}
+
+List<_SessionSection> _groupSessions(List<ChatSession> sessions) {
+  final now = DateTime.now();
+  final todayStart = DateTime(now.year, now.month, now.day);
+  final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+  final weekStart = todayStart.subtract(const Duration(days: 7));
+
+  final pinned = <ChatSession>[];
+  final today = <ChatSession>[];
+  final yesterday = <ChatSession>[];
+  final week = <ChatSession>[];
+  final older = <ChatSession>[];
+
+  for (final session in sessions) {
+    if (session.pinned) {
+      pinned.add(session);
+      continue;
+    }
+    final t = session.updatedAt;
+    if (!t.isBefore(todayStart)) {
+      today.add(session);
+    } else if (!t.isBefore(yesterdayStart)) {
+      yesterday.add(session);
+    } else if (!t.isBefore(weekStart)) {
+      week.add(session);
+    } else {
+      older.add(session);
+    }
+  }
+
+  return [
+    if (pinned.isNotEmpty)
+      _SessionSection(label: '置顶', sessions: pinned),
+    if (today.isNotEmpty) _SessionSection(label: '今天', sessions: today),
+    if (yesterday.isNotEmpty)
+      _SessionSection(label: '昨天', sessions: yesterday),
+    if (week.isNotEmpty) _SessionSection(label: '7天内', sessions: week),
+    if (older.isNotEmpty) _SessionSection(label: '更早', sessions: older),
+  ];
 }
 
 class _NewChatButton extends StatelessWidget {
@@ -273,6 +386,8 @@ class _SessionTile extends StatelessWidget {
     required this.session,
     required this.selected,
     required this.onTap,
+    required this.onPin,
+    required this.onRename,
     required this.onDelete,
     this.collapsed = false,
   });
@@ -281,6 +396,8 @@ class _SessionTile extends StatelessWidget {
   final bool selected;
   final bool collapsed;
   final VoidCallback onTap;
+  final VoidCallback onPin;
+  final VoidCallback onRename;
   final VoidCallback onDelete;
 
   @override
@@ -299,7 +416,9 @@ class _SessionTile extends StatelessWidget {
               child: SizedBox(
                 height: 40,
                 child: Icon(
-                  Icons.chat_bubble_outline,
+                  session.pinned
+                      ? Icons.push_pin
+                      : Icons.chat_bubble_outline,
                   size: 16,
                   color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
@@ -319,11 +438,13 @@ class _SessionTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(10),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+            padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
             child: Row(
               children: [
                 Icon(
-                  Icons.chat_bubble_outline,
+                  session.pinned
+                      ? Icons.push_pin
+                      : Icons.chat_bubble_outline,
                   size: 16,
                   color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
@@ -340,15 +461,38 @@ class _SessionTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: '删除',
-                  onPressed: onDelete,
+                PopupMenuButton<_SessionAction>(
+                  tooltip: '更多',
+                  padding: EdgeInsets.zero,
                   icon: const Icon(
-                    Icons.delete_outline,
-                    size: 16,
+                    Icons.more_horiz,
+                    size: 18,
                     color: AppColors.textSecondary,
                   ),
+                  onSelected: (action) {
+                    switch (action) {
+                      case _SessionAction.pin:
+                        onPin();
+                      case _SessionAction.rename:
+                        onRename();
+                      case _SessionAction.delete:
+                        onDelete();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _SessionAction.pin,
+                      child: Text(session.pinned ? '取消置顶' : '置顶'),
+                    ),
+                    const PopupMenuItem(
+                      value: _SessionAction.rename,
+                      child: Text('重命名'),
+                    ),
+                    const PopupMenuItem(
+                      value: _SessionAction.delete,
+                      child: Text('删除'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -358,3 +502,5 @@ class _SessionTile extends StatelessWidget {
     );
   }
 }
+
+enum _SessionAction { pin, rename, delete }
