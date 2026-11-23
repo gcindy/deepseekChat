@@ -84,7 +84,10 @@ class _VoiceRecordingSheetState extends ConsumerState<VoiceRecordingSheet> {
       if (mounted) setState(() {});
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString().replaceFirst('Bad state: ', ''));
+      final message = e.toString()
+          .replaceFirst('Bad state: ', '')
+          .replaceFirst('Exception: ', '');
+      setState(() => _error = message);
     }
   }
 
