@@ -11,11 +11,12 @@
 #   ./scripts/start-devices.sh ios
 #   ./scripts/start-devices.sh ios --ipad
 #   ./scripts/start-devices.sh ios -d <id>
-#   SKIP_WIPE=1 ./scripts/start-devices.sh macos
+#   WIPE=1 ./scripts/start-devices.sh macos   # 需要时再清本地数据
 #   EXTRA_ARGS=--release ./scripts/start-devices.sh android
 #
 # Env:
-#   SKIP_WIPE=1          跳过清数据
+#   WIPE=1               启动前清除本地数据（默认保留登录 / API Key 等）
+#   SKIP_WIPE=1          兼容旧用法；与默认行为相同（保留数据）
 #   SKIP_PUB_GET=1       跳过 flutter pub get
 #   EXTRA_ARGS=          追加传给 flutter run 的参数
 
@@ -46,6 +47,12 @@ rm_if_exists() {
       echo "warn: 无法清除: $path" >&2
     fi
   fi
+}
+
+# 默认保留本地数据（登录态 / API Key）。仅 WIPE=1 时清除。
+# SKIP_WIPE=1 为旧用法，与默认相同。
+should_wipe() {
+  [[ "${WIPE:-0}" == "1" ]] && [[ "${SKIP_WIPE:-0}" != "1" ]]
 }
 
 detect_host_os() {
@@ -299,10 +306,10 @@ start_macos() {
   require_flutter
   cd "$ROOT_DIR"
   stop_macos_app
-  if [[ "${SKIP_WIPE:-0}" != "1" ]]; then
+  if should_wipe; then
     wipe_macos_app_data
   else
-    echo "==> SKIP_WIPE=1，保留本地数据"
+    echo "==> 保留本地数据（登录 / API Key 等）；需要清数据时设 WIPE=1"
   fi
   maybe_pub_get
   echo "==> 启动 macOS 客户端…"
@@ -316,10 +323,10 @@ start_linux() {
   require_flutter
   cd "$ROOT_DIR"
   stop_linux_app
-  if [[ "${SKIP_WIPE:-0}" != "1" ]]; then
+  if should_wipe; then
     wipe_linux_app_data
   else
-    echo "==> SKIP_WIPE=1，保留本地数据"
+    echo "==> 保留本地数据（登录 / API Key 等）；需要清数据时设 WIPE=1"
   fi
   maybe_pub_get
   echo "==> 启动 Linux 客户端…"
@@ -334,10 +341,10 @@ start_windows() {
   cd "$ROOT_DIR"
   echo "==> Project dir: $ROOT_DIR"
   stop_windows_app
-  if [[ "${SKIP_WIPE:-0}" != "1" ]]; then
+  if should_wipe; then
     wipe_windows_app_data
   else
-    echo "==> SKIP_WIPE=1, keeping local data"
+    echo "==> Keeping local data (login / API Key); set WIPE=1 to clear"
   fi
   maybe_pub_get
   echo "==> Starting Windows client..."
@@ -402,10 +409,10 @@ start_android() {
     fi
   fi
 
-  if [[ "${SKIP_WIPE:-0}" != "1" ]]; then
+  if should_wipe; then
     wipe_android_app_data "$device_id"
   else
-    echo "==> SKIP_WIPE=1，保留本地数据"
+    echo "==> 保留本地数据（登录 / API Key 等）；需要清数据时设 WIPE=1"
   fi
 
   maybe_pub_get
@@ -625,7 +632,7 @@ wipe_ios_app_data() {
     return 0
   fi
 
-  echo "==> iOS 真机跳过自动清数据（下次安装会覆盖；或设 SKIP_WIPE=1）"
+  echo "==> iOS 真机跳过自动清数据（下次安装会覆盖；需要清数据时设 WIPE=1）"
 }
 
 start_ios() {
@@ -666,10 +673,10 @@ start_ios() {
     device_args=(-d "$device_id")
   fi
 
-  if [[ "${SKIP_WIPE:-0}" != "1" ]]; then
+  if should_wipe; then
     wipe_ios_app_data "$device_id" "$is_emulator"
   else
-    echo "==> SKIP_WIPE=1，保留本地数据"
+    echo "==> 保留本地数据（登录 / API Key 等）；需要清数据时设 WIPE=1"
   fi
 
   maybe_pub_get
