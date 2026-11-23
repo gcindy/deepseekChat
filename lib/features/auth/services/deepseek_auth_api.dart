@@ -226,24 +226,39 @@ class DeepSeekAuthApi {
       if (bizCode != null && bizCode != 0) return null;
 
       final bizData = _asMap(data?['biz_data']) ?? data;
+      // Platform returns the user object as biz_data (not always nested under
+      // biz_data.user). Official clients read id / email / mobile / id_profile.
       final user = _asMap(bizData?['user']) ?? bizData;
       if (user == null) return null;
 
       final id = _firstString(user, const ['id', 'user_id', 'uid']) ?? '';
-      final name = _pickDisplayName(user);
+      final email = _firstString(user, const ['email']);
+      final mobile = _firstString(user, const [
+        'mobile',
+        'mobile_number',
+        'phone',
+      ]);
+      final idProfile = _asMap(user['id_profile']);
+      final name = _pickDisplayName(
+        user,
+        idProfile: idProfile,
+        fallbackEmail: email ?? '',
+        fallbackMobile: mobile ?? '',
+      );
       if (id.isEmpty && name == 'DeepSeek 用户') return null;
 
       return PlatformUserProfile(
         id: id.isEmpty ? name : id,
         displayName: name,
-        avatarUrl: _firstString(user, const [
-          'avatar',
-          'avatar_url',
-          'profile_image',
-          'picture',
-        ]),
-        email: _firstString(user, const ['email']),
-        mobile: _firstString(user, const ['mobile', 'phone']),
+        avatarUrl: _firstString(idProfile, const ['picture', 'avatar']) ??
+            _firstString(user, const [
+              'avatar',
+              'avatar_url',
+              'profile_image',
+              'picture',
+            ]),
+        email: email,
+        mobile: mobile,
         isMember: _detectMember(user),
       );
     } on DioException {
@@ -276,7 +291,7 @@ class DeepSeekAuthApi {
       if (first == null) return null;
 
       return PlatformWalletSummary(
-        balance: first['balance']?.toString() ?? '0',
+        balance: _formatBalance(first['balance']?.toString() ?? '0'),
         currency: first['currency']?.toString() ?? 'CNY',
         tokenEstimation:
             first['token_estimation']?.toString() ??
@@ -351,11 +366,18 @@ class DeepSeekAuthApi {
     return null;
   }
 
+  /// Prefer platform `id_profile.name`, then nickname fields, then masked contact.
+  /// Matches official harness projection: name = id_profile.name, contact = mobile|email.
   static String _pickDisplayName(
     Map<String, dynamic>? user, {
+    Map<String, dynamic>? idProfile,
     String fallbackEmail = '',
     String fallbackMobile = '',
   }) {
+    final profile = idProfile ?? _asMap(user?['id_profile']);
+    final fromProfile = _firstString(profile, const ['name', 'nickname']);
+    if (fromProfile != null) return fromProfile;
+
     final fromUser = _firstString(user, const [
       'nickname',
       'nick_name',
@@ -365,20 +387,40 @@ class DeepSeekAuthApi {
     ]);
     if (fromUser != null) return fromUser;
 
+    final mobile =
+        _firstString(user, const ['mobile', 'mobile_number', 'phone']) ??
+        fallbackMobile;
+    final maskedMobile = _maskContact(mobile);
+    if (maskedMobile != null) return maskedMobile;
+
     final email = _firstString(user, const ['email']) ?? fallbackEmail;
     if (email.isNotEmpty) {
       final at = email.indexOf('@');
       return at > 0 ? email.substring(0, at) : email;
     }
 
-    final mobile =
-        _firstString(user, const ['mobile', 'phone']) ?? fallbackMobile;
-    final digits = mobile.replaceAll(RegExp(r'\D'), '');
+    return 'DeepSeek 用户';
+  }
+
+  static String? _maskContact(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final text = raw.trim();
+    // Already masked by platform (e.g. 138****1234).
+    if (text.contains('*')) return text;
+    final digits = text.replaceAll(RegExp(r'\D'), '');
     if (digits.length >= 7) {
       return '${digits.substring(0, 3)}****${digits.substring(digits.length - 4)}';
     }
-    if (mobile.isNotEmpty) return mobile;
-    return 'DeepSeek 用户';
+    return text;
+  }
+
+  /// Platform returns scientific notation like `0E-16` for empty wallets.
+  static String _formatBalance(String raw) {
+    final parsed = num.tryParse(raw);
+    if (parsed == null) return raw;
+    if (parsed == 0) return '0';
+    final asFixed = parsed.toStringAsFixed(4);
+    return asFixed.replaceFirst(RegExp(r'\.?0+$'), '');
   }
 
   static bool _detectMember(Map<String, dynamic>? user) {

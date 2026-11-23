@@ -81,16 +81,21 @@ class AuthNotifier extends Notifier<BoundUser?> {
         _firstString(info, const ['id', 'user_id', 'uid']) ??
         'ds_${token.hashCode.abs()}';
     final displayName = _pickDisplayName(info);
-    final avatar = _firstString(info, const [
-      'avatar',
-      'avatar_url',
-      'profile_image',
-      'picture',
-    ]);
+    final idProfile = info['id_profile'] is Map
+        ? Map<String, dynamic>.from(info['id_profile'] as Map)
+        : null;
+    final avatar =
+        _firstString(idProfile ?? const {}, const ['picture', 'avatar']) ??
+        _firstString(info, const [
+          'avatar',
+          'avatar_url',
+          'profile_image',
+          'picture',
+        ]);
     final mobile = _firstString(info, const [
       'mobile',
-      'phone',
       'mobile_number',
+      'phone',
     ]);
     final email = _firstString(info, const ['email']);
     final isMember = _detectMember(info);
@@ -114,8 +119,9 @@ class AuthNotifier extends Notifier<BoundUser?> {
     }
     user = user.copyWith(
       id: profile.id.isNotEmpty ? profile.id : user.id,
-      displayName: profile.displayName,
-      avatarUrl: profile.avatarUrl,
+      // Keep WebView nickname when API only returns the generic placeholder.
+      displayName: _preferRealName(profile.displayName, user.displayName),
+      avatarUrl: profile.avatarUrl ?? user.avatarUrl,
       phone: profile.mobile ?? user.phone,
       email: profile.email ?? user.email,
       isMember: profile.isMember || user.isMember,
@@ -178,8 +184,8 @@ class AuthNotifier extends Notifier<BoundUser?> {
     if (profile != null) {
       next = next.copyWith(
         id: profile.id.isNotEmpty ? profile.id : next.id,
-        displayName: profile.displayName,
-        avatarUrl: profile.avatarUrl,
+        displayName: _preferRealName(profile.displayName, next.displayName),
+        avatarUrl: profile.avatarUrl ?? next.avatarUrl,
         phone: profile.mobile ?? next.phone,
         email: profile.email ?? next.email,
         isMember: profile.isMember || next.isMember,
@@ -219,7 +225,27 @@ class AuthNotifier extends Notifier<BoundUser?> {
     return null;
   }
 
+  static String _preferRealName(String primary, String fallback) {
+    if (!_isPlaceholderName(primary)) return primary;
+    if (!_isPlaceholderName(fallback)) return fallback;
+    return primary;
+  }
+
+  static bool _isPlaceholderName(String name) {
+    final text = name.trim();
+    return text.isEmpty || text == 'DeepSeek 用户' || text == '用户';
+  }
+
   static String _pickDisplayName(Map<String, dynamic> user) {
+    final idProfile = user['id_profile'];
+    if (idProfile is Map) {
+      final fromProfile = _firstString(Map<String, dynamic>.from(idProfile), const [
+        'name',
+        'nickname',
+      ]);
+      if (fromProfile != null) return fromProfile;
+    }
+
     final fromUser = _firstString(user, const [
       'nickname',
       'nick_name',
@@ -229,23 +255,24 @@ class AuthNotifier extends Notifier<BoundUser?> {
     ]);
     if (fromUser != null) return fromUser;
 
-    final email = _firstString(user, const ['email']);
-    if (email != null) {
-      final at = email.indexOf('@');
-      return at > 0 ? email.substring(0, at) : email;
-    }
-
     final mobile = _firstString(user, const [
       'mobile',
-      'phone',
       'mobile_number',
+      'phone',
     ]);
     if (mobile != null) {
+      if (mobile.contains('*')) return mobile;
       final digits = mobile.replaceAll(RegExp(r'\D'), '');
       if (digits.length >= 7) {
         return '${digits.substring(0, 3)}****${digits.substring(digits.length - 4)}';
       }
       return mobile;
+    }
+
+    final email = _firstString(user, const ['email']);
+    if (email != null) {
+      final at = email.indexOf('@');
+      return at > 0 ? email.substring(0, at) : email;
     }
     return 'DeepSeek 用户';
   }

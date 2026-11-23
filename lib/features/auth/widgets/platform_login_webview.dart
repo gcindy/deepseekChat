@@ -195,7 +195,9 @@ class _PlatformLoginWebViewState extends State<PlatformLoginWebView> {
     }
     var token = unwrap(localStorage.getItem('userToken')) ||
       unwrap(fromCookie('userToken'));
-    var info = unwrap(localStorage.getItem('__appKit_userInfo'));
+    var info = unwrap(localStorage.getItem('__appKit_userInfo')) ||
+      unwrap(localStorage.getItem('userInfo')) ||
+      unwrap(localStorage.getItem('__appKit_user'));
     return JSON.stringify({
       token: token,
       info: info,
