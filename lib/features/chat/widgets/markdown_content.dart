@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/github.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -6,7 +9,8 @@ import 'package:markdown/markdown.dart' as md;
 
 import '../../../core/theme/app_theme.dart';
 
-/// Renders assistant Markdown with fenced-code highlighting.
+/// Renders assistant Markdown with fenced-code highlighting
+/// and per-block copy actions for code / tables.
 class MarkdownContent extends StatelessWidget {
   const MarkdownContent({
     super.key,
@@ -16,6 +20,17 @@ class MarkdownContent extends StatelessWidget {
 
   final String data;
   final bool selectable;
+
+  static final md.ExtensionSet _extensionSet = md.ExtensionSet(
+    <md.BlockSyntax>[
+      const md.FencedCodeBlockSyntax(),
+      const _CopyableTableSyntax(),
+      const md.UnorderedListWithCheckboxSyntax(),
+      const md.OrderedListWithCheckboxSyntax(),
+      const md.FootnoteDefSyntax(),
+    ],
+    md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +131,62 @@ class MarkdownContent extends StatelessWidget {
       selectable: selectable,
       styleSheet: sheet,
       softLineBreak: true,
-      builders: {'code': _HighlightCodeBuilder()},
+      extensionSet: _extensionSet,
+      builders: {
+        'code': _HighlightCodeBuilder(),
+        'md_table': _CopyableTableBuilder(),
+      },
+    );
+  }
+}
+
+Future<void> _copyText(BuildContext context, String text) async {
+  final trimmed = text.trimRight();
+  if (trimmed.isEmpty) return;
+  await Clipboard.setData(ClipboardData(text: trimmed));
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('已复制到剪贴板'),
+      duration: Duration(seconds: 1),
+    ),
+  );
+}
+
+class _BlockCopyButton extends StatefulWidget {
+  const _BlockCopyButton({required this.text, this.tooltip = '复制'});
+
+  final String text;
+  final String tooltip;
+
+  @override
+  State<_BlockCopyButton> createState() => _BlockCopyButtonState();
+}
+
+class _BlockCopyButtonState extends State<_BlockCopyButton> {
+  bool _copied = false;
+
+  Future<void> _onCopy() async {
+    await _copyText(context, widget.text);
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: _copied ? '已复制' : widget.tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 28),
+      onPressed: widget.text.trim().isEmpty ? null : _onCopy,
+      icon: Icon(
+        _copied ? Icons.check_rounded : Icons.copy_outlined,
+        size: 16,
+        color: _copied ? AppColors.webSearch : AppColors.textSecondary,
+      ),
     );
   }
 }
@@ -150,6 +220,8 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
       language = classAttr.substring('language-'.length);
     }
 
+    final code = element.textContent;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: ColoredBox(
@@ -158,22 +230,29 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
               color: const Color(0xFFEEF1F4),
-              child: Text(
-                language,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      language,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  _BlockCopyButton(text: code, tooltip: '复制代码'),
+                ],
               ),
             ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.all(12),
               child: HighlightView(
-                element.textContent,
+                code,
                 language: language,
                 theme: githubTheme,
                 textStyle: const TextStyle(
@@ -187,5 +266,186 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
         ),
       ),
     );
+  }
+}
+
+/// Replaces GFM [TableSyntax] so tables render as a custom block we can wrap
+/// with an independent copy control (flutter_markdown ignores `table` builders).
+class _CopyableTableSyntax extends md.BlockSyntax {
+  const _CopyableTableSyntax();
+
+  static const _inner = md.TableSyntax();
+
+  @override
+  bool canEndBlock(md.BlockParser parser) => true;
+
+  @override
+  RegExp get pattern => _inner.pattern;
+
+  @override
+  bool canParse(md.BlockParser parser) => _inner.canParse(parser);
+
+  @override
+  md.Node? parse(md.BlockParser parser) {
+    final node = _inner.parse(parser);
+    if (node is! md.Element || node.tag != 'table') return node;
+
+    final rows = _extractRows(node);
+    final element = md.Element.empty('md_table');
+    element.attributes['data'] = jsonEncode(rows);
+    return element;
+  }
+
+  static List<List<String>> _extractRows(md.Element table) {
+    final rows = <List<String>>[];
+    for (final section in table.children ?? const <md.Node>[]) {
+      if (section is! md.Element) continue;
+      for (final row in section.children ?? const <md.Node>[]) {
+        if (row is! md.Element || row.tag != 'tr') continue;
+        rows.add([
+          for (final cell in row.children ?? const <md.Node>[])
+            if (cell is md.Element) cell.textContent.trim(),
+        ]);
+      }
+    }
+    return rows;
+  }
+}
+
+class _CopyableTableBuilder extends MarkdownElementBuilder {
+  @override
+  bool isBlockElement() => true;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final raw = element.attributes['data'];
+    if (raw == null || raw.isEmpty) return const SizedBox.shrink();
+
+    List<List<String>> rows;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const SizedBox.shrink();
+      rows = [
+        for (final row in decoded)
+          if (row is List)
+            [for (final cell in row) '$cell']
+          else
+            <String>[],
+      ];
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    final copyText = _toMarkdownTable(rows);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: ColoredBox(
+          color: AppColors.sidebarBg.withValues(alpha: 0.85),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                color: const Color(0xFFEEF1F4),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '表格',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    _BlockCopyButton(text: copyText, tooltip: '复制表格'),
+                  ],
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Table(
+                  defaultColumnWidth: const IntrinsicColumnWidth(),
+                  defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                  border: TableBorder(
+                    horizontalInside: BorderSide(
+                      color: AppColors.border.withValues(alpha: 0.7),
+                      width: 1,
+                    ),
+                  ),
+                  children: [
+                    for (var i = 0; i < rows.length; i++)
+                      TableRow(
+                        decoration: i == 0
+                            ? null
+                            : (i.isOdd
+                                  ? null
+                                  : BoxDecoration(
+                                      color: AppColors.sidebarBg.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                    )),
+                        children: [
+                          for (final cell in rows[i])
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Text(
+                                cell,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.4,
+                                  fontWeight: i == 0
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _toMarkdownTable(List<List<String>> rows) {
+    if (rows.isEmpty) return '';
+    final colCount = rows.map((r) => r.length).fold<int>(0, (a, b) => a > b ? a : b);
+    if (colCount == 0) return '';
+
+    String cell(List<String> row, int i) {
+      final text = i < row.length ? row[i] : '';
+      return text.replaceAll('|', '\\|');
+    }
+
+    String line(List<String> row) =>
+        '| ${List.generate(colCount, (i) => cell(row, i)).join(' | ')} |';
+
+    final buffer = StringBuffer()
+      ..writeln(line(rows.first))
+      ..writeln('| ${List.filled(colCount, '---').join(' | ')} |');
+    for (final row in rows.skip(1)) {
+      buffer.writeln(line(row));
+    }
+    return buffer.toString().trimRight();
   }
 }
