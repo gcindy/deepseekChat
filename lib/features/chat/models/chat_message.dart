@@ -25,6 +25,7 @@ class ChatMessage {
     required this.role,
     required this.content,
     required this.createdAt,
+    this.parentId,
     this.status = MessageStatus.completed,
     this.errorMessage,
     this.reasoningContent,
@@ -32,6 +33,10 @@ class ChatMessage {
   });
 
   final String id;
+
+  /// Parent message id in the conversation tree. `null` = root turn.
+  final String? parentId;
+
   final ChatRole role;
   final String content;
   final DateTime createdAt;
@@ -56,6 +61,7 @@ class ChatMessage {
 
   ChatMessage copyWith({
     String? id,
+    String? parentId,
     ChatRole? role,
     String? content,
     DateTime? createdAt,
@@ -64,9 +70,11 @@ class ChatMessage {
     String? reasoningContent,
     List<ChatAttachment>? attachments,
     bool clearError = false,
+    bool clearParent = false,
   }) {
     return ChatMessage(
       id: id ?? this.id,
+      parentId: clearParent ? null : (parentId ?? this.parentId),
       role: role ?? this.role,
       content: content ?? this.content,
       createdAt: createdAt ?? this.createdAt,
@@ -112,6 +120,7 @@ class ChatMessage {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'parentId': parentId,
         'role': role.name,
         'content': content,
         'createdAt': createdAt.toIso8601String(),
@@ -124,6 +133,7 @@ class ChatMessage {
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     return ChatMessage(
       id: json['id'] as String,
+      parentId: json['parentId'] as String?,
       role: ChatRole.values.byName(json['role'] as String),
       content: json['content'] as String? ?? '',
       createdAt: DateTime.parse(json['createdAt'] as String),

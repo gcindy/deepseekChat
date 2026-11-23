@@ -9,6 +9,7 @@ import '../models/chat_group.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import '../models/chat_attachment.dart';
+import '../models/message_tree.dart';
 import '../services/deepseek_api.dart';
 import '../services/session_repository.dart';
 import 'attachment_provider.dart';
@@ -304,8 +305,14 @@ class ChatNotifier extends Notifier<ChatState> {
     final displayText = text.isNotEmpty
         ? text
         : (attachments.isEmpty ? '' : '请查看附件并回答。');
+    final leafId = MessageTree.resolveLeafId(
+      session.messages,
+      session.activeLeafId,
+    );
+    final userId = _uuid.v4();
     final userMessage = ChatMessage(
-      id: _uuid.v4(),
+      id: userId,
+      parentId: leafId,
       role: ChatRole.user,
       content: displayText,
       createdAt: now,
@@ -315,6 +322,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final assistantId = _uuid.v4();
     final assistantMessage = ChatMessage(
       id: assistantId,
+      parentId: userId,
       role: ChatRole.assistant,
       content: '',
       createdAt: now,
@@ -330,11 +338,17 @@ class ChatNotifier extends Notifier<ChatState> {
               : titleSource)
         : session.title;
 
+    final history = [
+      ...session.visibleMessages,
+      userMessage,
+    ];
+
     _replaceSession(
       session.copyWith(
         title: title,
         updatedAt: now,
         messages: [...session.messages, userMessage, assistantMessage],
+        activeLeafId: assistantId,
       ),
       isGenerating: true,
       persistImmediate: true,
@@ -343,46 +357,103 @@ class ChatNotifier extends Notifier<ChatState> {
     await _streamAssistant(
       sessionId: session.id,
       assistantId: assistantId,
-      history: [...session.messages, userMessage],
+      history: history,
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
     );
   }
 
+  /// Regenerate the assistant reply under the same user turn (new sibling branch).
   Future<void> retryLast() async {
     if (state.isGenerating) return;
     final session = state.activeSession;
     if (session == null || session.messages.isEmpty) return;
 
-    final messages = [...session.messages];
-    // Drop trailing failed / empty assistant reply.
-    while (messages.isNotEmpty && messages.last.isAssistant) {
-      final last = messages.last;
-      if (last.hasError ||
-          last.status == MessageStatus.cancelled ||
-          last.content.isEmpty) {
-        messages.removeLast();
-      } else {
+    final path = session.visibleMessages;
+    if (path.isEmpty) return;
+
+    ChatMessage? targetAssistant;
+    for (var i = path.length - 1; i >= 0; i--) {
+      if (path[i].isAssistant) {
+        targetAssistant = path[i];
         break;
       }
     }
+    if (targetAssistant == null) return;
 
-    if (messages.isEmpty || !messages.last.isUser) return;
+    final parentUser = MessageTree.byId(
+      session.messages,
+      targetAssistant.parentId,
+    );
+    if (parentUser == null || !parentUser.isUser) return;
 
-    final userMessage = messages.last;
+    await _regenerateAssistant(
+      session: session,
+      parentUser: parentUser,
+      replaceFailed: targetAssistant.hasError ||
+          targetAssistant.status == MessageStatus.cancelled ||
+          targetAssistant.content.isEmpty,
+      failedAssistantId: targetAssistant.id,
+    );
+  }
+
+  /// Regenerate a specific assistant message (creates a sibling branch).
+  Future<void> regenerateAssistant(String assistantId) async {
+    if (state.isGenerating) return;
+    final session = state.activeSession;
+    if (session == null) return;
+
+    final assistant = MessageTree.byId(session.messages, assistantId);
+    if (assistant == null || !assistant.isAssistant) return;
+    final parentUser = MessageTree.byId(session.messages, assistant.parentId);
+    if (parentUser == null || !parentUser.isUser) return;
+
+    await _regenerateAssistant(
+      session: session,
+      parentUser: parentUser,
+      replaceFailed: assistant.hasError ||
+          assistant.status == MessageStatus.cancelled ||
+          assistant.content.isEmpty,
+      failedAssistantId: assistant.id,
+    );
+  }
+
+  Future<void> _regenerateAssistant({
+    required ChatSession session,
+    required ChatMessage parentUser,
+    required bool replaceFailed,
+    required String failedAssistantId,
+  }) async {
+    final composer = ref.read(composerProvider);
+    _deepThinkForCurrent = composer.deepThinkEnabled;
+    _webSearchForCurrent = composer.webSearchEnabled;
+
     final assistantId = _uuid.v4();
     final assistantMessage = ChatMessage(
       id: assistantId,
+      parentId: parentUser.id,
       role: ChatRole.assistant,
       content: '',
       createdAt: DateTime.now(),
       status: MessageStatus.streaming,
     );
 
+    var allMessages = [...session.messages];
+    if (replaceFailed) {
+      // Keep the tree clean: drop empty/failed sibling instead of stacking junk.
+      allMessages = allMessages
+          .where((m) => m.id != failedAssistantId)
+          .toList();
+    }
+    allMessages = [...allMessages, assistantMessage];
+
+    final history = MessageTree.pathToLeaf(allMessages, parentUser.id);
+
     _replaceSession(
       session.copyWith(
         updatedAt: DateTime.now(),
-        messages: [...messages, assistantMessage],
+        messages: allMessages,
+        activeLeafId: assistantId,
       ),
       isGenerating: true,
       persistImmediate: true,
@@ -391,13 +462,135 @@ class ChatNotifier extends Notifier<ChatState> {
     await _streamAssistant(
       sessionId: session.id,
       assistantId: assistantId,
-      history: messages,
+      history: history,
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
     );
+  }
 
-    // Silence unused warning if analyzer is picky — userMessage kept for clarity.
-    assert(userMessage.isUser);
+  /// Edit a user turn → new sibling branch + fresh assistant reply.
+  Future<void> editUserMessage(String messageId, String rawText) async {
+    final text = rawText.trim();
+    if (text.isEmpty || state.isGenerating) return;
+
+    final session = state.activeSession;
+    if (session == null) return;
+
+    final original = MessageTree.byId(session.messages, messageId);
+    if (original == null || !original.isUser) return;
+
+    final composer = ref.read(composerProvider);
+    _deepThinkForCurrent = composer.deepThinkEnabled;
+    _webSearchForCurrent = composer.webSearchEnabled;
+
+    final now = DateTime.now();
+    final userId = _uuid.v4();
+    final userMessage = ChatMessage(
+      id: userId,
+      parentId: original.parentId,
+      role: ChatRole.user,
+      content: text,
+      createdAt: now,
+      status: MessageStatus.completed,
+      attachments: original.attachments,
+    );
+    final assistantId = _uuid.v4();
+    final assistantMessage = ChatMessage(
+      id: assistantId,
+      parentId: userId,
+      role: ChatRole.assistant,
+      content: '',
+      createdAt: now,
+      status: MessageStatus.streaming,
+    );
+
+    final allMessages = [...session.messages, userMessage, assistantMessage];
+    final history = MessageTree.pathToLeaf(allMessages, userId);
+
+    _replaceSession(
+      session.copyWith(
+        updatedAt: now,
+        messages: allMessages,
+        activeLeafId: assistantId,
+      ),
+      isGenerating: true,
+      persistImmediate: true,
+    );
+
+    await _streamAssistant(
+      sessionId: session.id,
+      assistantId: assistantId,
+      history: history,
+      deepThink: _deepThinkForCurrent,
+      webSearch: _webSearchForCurrent,
+    );
+  }
+
+  /// Switch to a sibling branch at [messageId] (`delta` = -1 / +1).
+  void switchBranch(String messageId, int delta) {
+    if (state.isGenerating) return;
+    final session = state.activeSession;
+    if (session == null) return;
+
+    final newLeaf = MessageTree.switchSiblingLeaf(
+      all: session.messages,
+      messageId: messageId,
+      delta: delta,
+    );
+    if (newLeaf == null || newLeaf == session.activeLeafId) return;
+
+    _replaceSession(
+      session.copyWith(
+        activeLeafId: newLeaf,
+        updatedAt: DateTime.now(),
+      ),
+      persistImmediate: true,
+    );
+  }
+
+  /// Fork the current visible path into a new standalone session (ChatGPT-style).
+  String? forkSession({String? fromMessageId}) {
+    if (state.isGenerating) return null;
+    final session = state.activeSession;
+    if (session == null || session.messages.isEmpty) return null;
+
+    var path = session.visibleMessages;
+    if (path.isEmpty) return null;
+
+    if (fromMessageId != null) {
+      final index = path.indexWhere((m) => m.id == fromMessageId);
+      if (index < 0) return null;
+      path = path.sublist(0, index + 1);
+    }
+
+    final cloned = MessageTree.clonePathAsLinear(
+      path,
+      newId: _uuid.v4,
+    );
+    final now = DateTime.now();
+    final titleBase = session.title == '新对话'
+        ? '分支对话'
+        : '${session.title}（分支）';
+    final title = titleBase.length > 28
+        ? '${titleBase.substring(0, 28)}…'
+        : titleBase;
+
+    final forked = ChatSession(
+      id: _uuid.v4(),
+      title: title,
+      createdAt: now,
+      updatedAt: now,
+      messages: cloned,
+      activeLeafId: cloned.isEmpty ? null : cloned.last.id,
+      groupId: session.groupId,
+    );
+
+    state = state.copyWith(
+      sessions: _sortSessions([forked, ...state.sessions]),
+      activeSessionId: forked.id,
+    );
+    _persist(immediate: true);
+    return forked.id;
   }
 
   void stopGeneration() {

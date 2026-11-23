@@ -53,6 +53,22 @@ class ChatArea extends ConsumerWidget {
                 : null,
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
+              if (!isEmpty && !isGenerating)
+                IconButton(
+                  tooltip: 'Fork 当前对话',
+                  onPressed: () {
+                    dismissKeyboard();
+                    final id = ref.read(chatProvider.notifier).forkSession();
+                    if (id == null) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('已创建分支对话'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.call_split_rounded),
+                ),
               if (showSettingsButton)
                 IconButton(
                   tooltip: '设置',

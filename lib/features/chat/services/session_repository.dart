@@ -2,6 +2,7 @@ import '../../../core/storage/hive_storage.dart';
 import '../models/chat_group.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
+import '../models/message_tree.dart';
 
 /// Local Hive persistence for chat sessions and folders.
 ///
@@ -93,6 +94,7 @@ abstract final class SessionRepository {
       return m.copyWith(status: MessageStatus.cancelled, clearError: true);
     }).toList();
 
-    return session.copyWith(messages: messages);
+    final leaf = MessageTree.resolveLeafId(messages, session.activeLeafId);
+    return session.copyWith(messages: messages, activeLeafId: leaf);
   }
 }

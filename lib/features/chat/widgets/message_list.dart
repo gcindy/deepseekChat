@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../models/chat_message.dart';
+import '../models/message_tree.dart';
 import '../providers/chat_provider.dart';
 import 'message_bubble.dart';
 import 'message_outline.dart';
@@ -98,9 +99,9 @@ class _MessageListState extends ConsumerState<MessageList> {
 
   @override
   Widget build(BuildContext context) {
-    final messages = ref.watch(
-      chatProvider.select((s) => s.activeSession?.messages ?? const []),
-    );
+    final session = ref.watch(chatProvider.select((s) => s.activeSession));
+    final allMessages = session?.messages ?? const <ChatMessage>[];
+    final messages = session?.visibleMessages ?? const <ChatMessage>[];
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
 
     ref.listen<String?>(
@@ -111,9 +112,8 @@ class _MessageListState extends ConsumerState<MessageList> {
       },
     );
 
-    final fingerprint = messages
-        .map((m) => '${m.id}:${m.content.length}:${m.status.name}')
-        .join('|');
+    final fingerprint =
+        '${session?.activeLeafId}|${messages.map((m) => '${m.id}:${m.content.length}:${m.status.name}').join('|')}';
 
     if (fingerprint != _lastFingerprint) {
       _lastFingerprint = fingerprint;
@@ -146,12 +146,16 @@ class _MessageListState extends ConsumerState<MessageList> {
                 final isLastAssistant =
                     !message.isUser &&
                     index == messages.lastIndexWhere((m) => !m.isUser);
+                final pos = MessageTree.siblingPosition(allMessages, message);
                 return KeyedSubtree(
                   key: _keyFor(message.id),
                   child: MessageBubble(
                     key: ValueKey(message.id),
                     message: message,
                     showRegenerate: isLastAssistant && !isGenerating,
+                    branchIndex: pos.index,
+                    branchTotal: pos.total,
+                    canFork: !isGenerating && messages.isNotEmpty,
                   ),
                 );
               },

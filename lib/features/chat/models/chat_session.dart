@@ -1,4 +1,5 @@
 import 'chat_message.dart';
+import 'message_tree.dart';
 
 class ChatSession {
   const ChatSession({
@@ -7,6 +8,7 @@ class ChatSession {
     required this.createdAt,
     required this.updatedAt,
     this.messages = const [],
+    this.activeLeafId,
     this.pinned = false,
     this.groupId,
   });
@@ -15,7 +17,13 @@ class ChatSession {
   final String title;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// Full message tree (all branches), flat list with [ChatMessage.parentId].
   final List<ChatMessage> messages;
+
+  /// Tip of the currently visible branch. Null when empty.
+  final String? activeLeafId;
+
   final bool pinned;
 
   /// Optional folder id (ChatGPT / 元宝 style grouping).
@@ -23,15 +31,23 @@ class ChatSession {
 
   bool get isEmpty => messages.isEmpty;
 
+  /// Visible transcript for the active branch (root → leaf).
+  List<ChatMessage> get visibleMessages {
+    final leaf = MessageTree.resolveLeafId(messages, activeLeafId);
+    return MessageTree.pathToLeaf(messages, leaf);
+  }
+
   ChatSession copyWith({
     String? id,
     String? title,
     DateTime? createdAt,
     DateTime? updatedAt,
     List<ChatMessage>? messages,
+    String? activeLeafId,
     bool? pinned,
     String? groupId,
     bool clearGroup = false,
+    bool clearActiveLeaf = false,
   }) {
     return ChatSession(
       id: id ?? this.id,
@@ -39,6 +55,9 @@ class ChatSession {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       messages: messages ?? this.messages,
+      activeLeafId: clearActiveLeaf
+          ? null
+          : (activeLeafId ?? this.activeLeafId),
       pinned: pinned ?? this.pinned,
       groupId: clearGroup ? null : (groupId ?? this.groupId),
     );
@@ -50,19 +69,32 @@ class ChatSession {
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'messages': messages.map((m) => m.toJson()).toList(),
+        'activeLeafId': activeLeafId,
         'pinned': pinned,
         if (groupId != null) 'groupId': groupId,
       };
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
+    final rawMessages = (json['messages'] as List<dynamic>? ?? [])
+        .map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+
+    // Legacy sessions stored a linear list without parentId — link them.
+    final needsLink = rawMessages.length > 1 &&
+        rawMessages.every((m) => m.parentId == null);
+    final messages =
+        needsLink ? MessageTree.linkLinear(rawMessages) : rawMessages;
+
+    final leaf = json['activeLeafId'] as String? ??
+        MessageTree.resolveLeafId(messages, null);
+
     return ChatSession(
       id: json['id'] as String,
       title: json['title'] as String,
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: DateTime.parse(json['updatedAt'] as String),
-      messages: (json['messages'] as List<dynamic>? ?? [])
-          .map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList(),
+      messages: messages,
+      activeLeafId: leaf,
       pinned: json['pinned'] as bool? ?? false,
       groupId: json['groupId'] as String?,
     );

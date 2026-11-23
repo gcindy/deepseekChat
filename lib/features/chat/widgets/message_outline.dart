@@ -16,7 +16,9 @@ class MessageOutline extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final messages = ref.watch(
-      chatProvider.select((s) => s.activeSession?.messages ?? const []),
+      chatProvider.select(
+        (s) => s.activeSession?.visibleMessages ?? const [],
+      ),
     );
     final userTurns = messages.where((m) => m.isUser).toList();
     if (userTurns.length < 2) return const SizedBox.shrink();

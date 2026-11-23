@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../voice/widgets/tts_speak_button.dart';
 import '../models/chat_message.dart';
 import '../providers/chat_provider.dart';
+import 'branch_navigator.dart';
 import 'markdown_content.dart';
 
 class MessageBubble extends ConsumerWidget {
@@ -13,74 +14,195 @@ class MessageBubble extends ConsumerWidget {
     super.key,
     required this.message,
     this.showRegenerate = false,
+    this.branchIndex = 0,
+    this.branchTotal = 1,
+    this.canFork = false,
   });
 
   final ChatMessage message;
   final bool showRegenerate;
+  final int branchIndex;
+  final int branchTotal;
+  final bool canFork;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (message.isUser) {
-      return _UserBubble(message: message);
+      return _UserBubble(
+        message: message,
+        branchIndex: branchIndex,
+        branchTotal: branchTotal,
+        canFork: canFork,
+      );
     }
-    return _AssistantBubble(message: message, showRegenerate: showRegenerate);
+    return _AssistantBubble(
+      message: message,
+      showRegenerate: showRegenerate,
+      branchIndex: branchIndex,
+      branchTotal: branchTotal,
+      canFork: canFork,
+    );
   }
 }
 
-class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.message});
+class _UserBubble extends ConsumerWidget {
+  const _UserBubble({
+    required this.message,
+    required this.branchIndex,
+    required this.branchTotal,
+    required this.canFork,
+  });
 
   final ChatMessage message;
+  final int branchIndex;
+  final int branchTotal;
+  final bool canFork;
+
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController(text: message.content);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('编辑消息'),
+          content: TextField(
+            controller: controller,
+            maxLines: 6,
+            minLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: '修改后将从此处分支出新对话',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('发送'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null || result.isEmpty) return;
+    if (result == message.content.trim()) return;
+    await ref.read(chatProvider.notifier).editUserMessage(message.id, result);
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
+
     return LayoutBuilder(
       builder: (context, constraints) {
         return Align(
           alignment: Alignment.centerRight,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.12),
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
+                      bottomLeft: Radius.circular(16),
+                      bottomRight: Radius.circular(4),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (message.hasAttachments) ...[
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            for (final file in message.attachments)
+                              _SentAttachmentChip(
+                                name: file.name,
+                                isImage: file.isImage,
+                              ),
+                          ],
+                        ),
+                        if (message.content.isNotEmpty)
+                          const SizedBox(height: 8),
+                      ],
+                      if (message.content.isNotEmpty)
+                        SelectableText(
+                          message.content,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            height: 1.45,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (message.hasAttachments) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        for (final file in message.attachments)
-                          _SentAttachmentChip(
-                            name: file.name,
-                            isImage: file.isImage,
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (branchTotal > 1)
+                        BranchNavigator(
+                          index: branchIndex,
+                          total: branchTotal,
+                          onPrevious: isGenerating || branchIndex <= 0
+                              ? null
+                              : () => ref
+                                  .read(chatProvider.notifier)
+                                  .switchBranch(message.id, -1),
+                          onNext: isGenerating ||
+                                  branchIndex >= branchTotal - 1
+                              ? null
+                              : () => ref
+                                  .read(chatProvider.notifier)
+                                  .switchBranch(message.id, 1),
+                        ),
+                      if (!isGenerating) ...[
+                        _ActionIcon(
+                          tooltip: '编辑并分支',
+                          icon: Icons.edit_outlined,
+                          onPressed: () => _edit(context, ref),
+                        ),
+                        if (canFork)
+                          _ActionIcon(
+                            tooltip: 'Fork 为新对话',
+                            icon: Icons.call_split_rounded,
+                            onPressed: () {
+                              final id = ref
+                                  .read(chatProvider.notifier)
+                                  .forkSession(fromMessageId: message.id);
+                              if (id == null || !context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('已创建分支对话'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
                           ),
                       ],
-                    ),
-                    if (message.content.isNotEmpty) const SizedBox(height: 8),
-                  ],
-                  if (message.content.isNotEmpty)
-                    SelectableText(
-                      message.content,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 1.45,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                ],
-              ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -129,14 +251,24 @@ class _SentAttachmentChip extends StatelessWidget {
 }
 
 class _AssistantBubble extends ConsumerWidget {
-  const _AssistantBubble({required this.message, required this.showRegenerate});
+  const _AssistantBubble({
+    required this.message,
+    required this.showRegenerate,
+    required this.branchIndex,
+    required this.branchTotal,
+    required this.canFork,
+  });
 
   final ChatMessage message;
   final bool showRegenerate;
+  final int branchIndex;
+  final int branchTotal;
+  final bool canFork;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final showCursor = message.isStreaming;
+    final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
     final hasReasoning =
         message.reasoningContent != null &&
         message.reasoningContent!.isNotEmpty;
@@ -181,18 +313,48 @@ class _AssistantBubble extends ConsumerWidget {
               const SizedBox(height: 10),
               _ErrorRetryBanner(
                 message: message.errorMessage ?? '生成失败',
-                onRetry: () => ref.read(chatProvider.notifier).retryLast(),
+                onRetry: () => ref
+                    .read(chatProvider.notifier)
+                    .regenerateAssistant(message.id),
               ),
             ],
             if (!showCursor &&
-                message.content.trim().isNotEmpty &&
+                (message.content.trim().isNotEmpty || branchTotal > 1) &&
                 !message.hasError) ...[
               const SizedBox(height: 6),
               _AssistantActions(
                 messageId: message.id,
                 text: message.content,
                 showRegenerate: showRegenerate,
-                onRegenerate: () => ref.read(chatProvider.notifier).retryLast(),
+                branchIndex: branchIndex,
+                branchTotal: branchTotal,
+                canFork: canFork && !isGenerating,
+                onRegenerate: () => ref
+                    .read(chatProvider.notifier)
+                    .regenerateAssistant(message.id),
+                onPreviousBranch: isGenerating || branchIndex <= 0
+                    ? null
+                    : () => ref
+                        .read(chatProvider.notifier)
+                        .switchBranch(message.id, -1),
+                onNextBranch: isGenerating ||
+                        branchIndex >= branchTotal - 1
+                    ? null
+                    : () => ref
+                        .read(chatProvider.notifier)
+                        .switchBranch(message.id, 1),
+                onFork: () {
+                  final id = ref
+                      .read(chatProvider.notifier)
+                      .forkSession(fromMessageId: message.id);
+                  if (id == null || !context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('已创建分支对话'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
               ),
             ],
           ],
@@ -207,13 +369,25 @@ class _AssistantActions extends StatelessWidget {
     required this.messageId,
     required this.text,
     required this.showRegenerate,
+    required this.branchIndex,
+    required this.branchTotal,
+    required this.canFork,
     required this.onRegenerate,
+    required this.onPreviousBranch,
+    required this.onNextBranch,
+    required this.onFork,
   });
 
   final String messageId;
   final String text;
   final bool showRegenerate;
+  final int branchIndex;
+  final int branchTotal;
+  final bool canFork;
   final VoidCallback onRegenerate;
+  final VoidCallback? onPreviousBranch;
+  final VoidCallback? onNextBranch;
+  final VoidCallback onFork;
 
   Future<void> _copy(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: text));
@@ -225,19 +399,35 @@ class _AssistantActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _ActionIcon(
-          tooltip: '复制',
-          icon: Icons.copy_outlined,
-          onPressed: () => _copy(context),
-        ),
-        TtsSpeakButton(messageId: messageId, text: text),
+        if (branchTotal > 1)
+          BranchNavigator(
+            index: branchIndex,
+            total: branchTotal,
+            onPrevious: onPreviousBranch,
+            onNext: onNextBranch,
+          ),
+        if (text.trim().isNotEmpty) ...[
+          _ActionIcon(
+            tooltip: '复制',
+            icon: Icons.copy_outlined,
+            onPressed: () => _copy(context),
+          ),
+          TtsSpeakButton(messageId: messageId, text: text),
+        ],
         if (showRegenerate)
           _ActionIcon(
-            tooltip: '重新生成',
+            tooltip: '重新生成（新分支）',
             icon: Icons.refresh_rounded,
             onPressed: onRegenerate,
+          ),
+        if (canFork)
+          _ActionIcon(
+            tooltip: 'Fork 为新对话',
+            icon: Icons.call_split_rounded,
+            onPressed: onFork,
           ),
       ],
     );
