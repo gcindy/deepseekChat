@@ -60,4 +60,16 @@ abstract final class ApiConstants {
   static const String hiveApiKey = 'deepseek_api_key';
   static const String hiveDeviceId = 'deepseek_device_id';
   static const String hiveBoundUser = 'bound_user';
+
+  /// Content safety: `safety_check.level = high` when enabled.
+  static const String hiveSafetyCheck = 'safety_check_enabled';
+
+  /// Inject `latest_reminder` metadata before each user turn.
+  static const String hiveUserMetadata = 'user_metadata_enabled';
+
+  /// Optional city / region for latest_reminder (may be empty).
+  static const String hiveUserLocation = 'user_metadata_location';
+
+  /// Show pre-send cost estimate + per-message usage footer.
+  static const String hiveShowCostEstimate = 'show_cost_estimate';
 }

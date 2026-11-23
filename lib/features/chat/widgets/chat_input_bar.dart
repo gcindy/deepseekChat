@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../providers/attachment_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/composer_provider.dart';
+import '../providers/cost_estimate_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/clipboard_paste.dart';
 import '../../voice/providers/tts_provider.dart';
@@ -256,6 +257,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
     final composer = ref.watch(composerProvider);
     final attachments = ref.watch(attachmentProvider);
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
+    final costEstimate = ref.watch(costEstimateProvider);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final canSend = !isGenerating && attachments.canSendWithText(composer.text);
     final focused = _focusNode.hasFocus;
@@ -377,6 +379,21 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (costEstimate != null) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 4, bottom: 6),
+                        child: Text(
+                          costEstimate.shortLabel,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   Row(
                     children: [
                       Expanded(

@@ -1,20 +1,26 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/constants/api_constants.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/storage/hive_storage.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/chat_group.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import '../models/chat_attachment.dart';
 import '../models/message_tree.dart';
+import '../models/token_usage.dart';
 import '../models/web_search.dart';
 import '../services/deepseek_api.dart';
 import '../services/session_repository.dart';
 import '../services/stream_resume.dart';
 import 'attachment_provider.dart';
+import 'balance_provider.dart';
 import 'composer_provider.dart';
 import 'settings_provider.dart';
 
@@ -837,8 +843,18 @@ class ChatNotifier extends Notifier<ChatState> {
 
     String? finishReason;
     String? generatedTitle;
+    String? filterMessage;
+    TokenUsage? usage;
 
     try {
+      final settings = ref.read(settingsProvider);
+      final boundUser = ref.read(authProvider);
+      final deviceId =
+          HiveStorage.settings.get(ApiConstants.hiveDeviceId) as String?;
+      final userId = (boundUser?.id.isNotEmpty ?? false)
+          ? boundUser!.id
+          : deviceId;
+
       final stream = api.streamChat(
         apiKey: apiKey,
         messages: history,
@@ -846,6 +862,11 @@ class ChatNotifier extends Notifier<ChatState> {
         webSearch: webSearch,
         readUrl: readUrl,
         enableTitle: enableTitle && !resume,
+        safetyCheck: settings.safetyCheckEnabled,
+        injectUserMetadata: settings.userMetadataEnabled,
+        userLocation: settings.userLocation,
+        locale: PlatformDispatcher.instance.locale,
+        userId: userId,
         prefixAssistant: prefixAssistant,
         cancelToken: _cancelToken,
       );
@@ -882,8 +903,14 @@ class ChatNotifier extends Notifier<ChatState> {
         if (chunk.title != null && chunk.title!.trim().isNotEmpty) {
           generatedTitle = chunk.title!.trim();
         }
+        if (chunk.usage != null) {
+          usage = chunk.usage;
+        }
         if (chunk.finishReason != null) {
           finishReason = chunk.finishReason;
+          if (finishReason == 'content_filter') {
+            filterMessage = chunk.rawError ?? '内容未通过安全审核';
+          }
         }
 
         _patchAssistant(
@@ -895,11 +922,11 @@ class ChatNotifier extends Notifier<ChatState> {
           citations: citations,
           serverToolCalls: serverToolCalls,
           searchActivity: searchActivity,
+          usage: usage,
           status: MessageStatus.streaming,
         );
       }
 
-      // Truncated by max_tokens — one Beta prefix continuation.
       if (finishReason == 'length' &&
           attempt < _maxStreamRetries &&
           !_userStopped &&
@@ -921,7 +948,24 @@ class ChatNotifier extends Notifier<ChatState> {
         return;
       }
 
-      // Switched away mid-stream: leave checkpoint as streaming for later.
+      if (finishReason == 'content_filter' &&
+          state.activeSessionId == sessionId &&
+          !_userStopped) {
+        _failAssistant(
+          sessionId: sessionId,
+          assistantId: assistantId,
+          content: '',
+          reasoning: '',
+          sources: sources,
+          citations: citations,
+          serverToolCalls: serverToolCalls,
+          searchActivity: searchActivity,
+          usage: usage,
+          message: filterMessage ?? '内容未通过安全审核',
+        );
+        return;
+      }
+
       if (state.activeSessionId == sessionId && !_userStopped) {
         _patchAssistant(
           sessionId: sessionId,
@@ -932,11 +976,15 @@ class ChatNotifier extends Notifier<ChatState> {
           citations: citations,
           serverToolCalls: serverToolCalls,
           searchActivity: searchActivity?.copyWith(inProgress: false),
+          usage: usage,
           status: MessageStatus.completed,
           persistImmediate: true,
         );
         if (enableTitle) {
           _finalizeSessionTitle(sessionId, generatedTitle);
+        }
+        if (usage != null) {
+          unawaited(ref.read(balanceProvider.notifier).refresh());
         }
       }
       state = state.copyWith(isGenerating: false, isResuming: false);
@@ -1037,6 +1085,7 @@ class ChatNotifier extends Notifier<ChatState> {
     List<UrlCitation> citations = const [],
     List<Map<String, dynamic>>? serverToolCalls,
     SearchActivity? searchActivity,
+    TokenUsage? usage,
   }) {
     _patchAssistant(
       sessionId: sessionId,
@@ -1047,6 +1096,7 @@ class ChatNotifier extends Notifier<ChatState> {
       citations: citations,
       serverToolCalls: serverToolCalls,
       searchActivity: searchActivity?.copyWith(inProgress: false),
+      usage: usage,
       status: MessageStatus.error,
       errorMessage: message,
       persistImmediate: true,
@@ -1065,6 +1115,7 @@ class ChatNotifier extends Notifier<ChatState> {
     List<UrlCitation>? citations,
     List<Map<String, dynamic>>? serverToolCalls,
     SearchActivity? searchActivity,
+    TokenUsage? usage,
     bool clearServerToolCalls = false,
     bool clearSearchActivity = false,
     bool clearReasoning = false,
@@ -1081,6 +1132,7 @@ class ChatNotifier extends Notifier<ChatState> {
           citations: citations,
           serverToolCalls: serverToolCalls,
           searchActivity: searchActivity,
+          usage: usage,
           status: status,
           errorMessage: errorMessage,
           clearError: errorMessage == null && status != MessageStatus.error,

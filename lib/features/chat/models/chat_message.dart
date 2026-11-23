@@ -1,4 +1,5 @@
 import 'chat_attachment.dart';
+import 'token_usage.dart';
 import 'web_search.dart';
 
 enum ChatRole { user, assistant, system }
@@ -39,6 +40,7 @@ class ChatMessage {
     this.webSearch = false,
     this.readUrl = false,
     this.excludedFromContext = false,
+    this.usage,
   });
 
   final String id;
@@ -80,6 +82,9 @@ class ChatMessage {
   /// Still visible in the transcript, but omitted from API `messages`.
   final bool excludedFromContext;
 
+  /// Token usage for this assistant turn.
+  final TokenUsage? usage;
+
   bool get isUser => role == ChatRole.user;
   bool get isAssistant => role == ChatRole.assistant;
   bool get isStreaming => status == MessageStatus.streaming;
@@ -107,11 +112,13 @@ class ChatMessage {
     bool? webSearch,
     bool? readUrl,
     bool? excludedFromContext,
+    TokenUsage? usage,
     bool clearError = false,
     bool clearParent = false,
     bool clearSearchActivity = false,
     bool clearServerToolCalls = false,
     bool clearReasoning = false,
+    bool clearUsage = false,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -137,6 +144,7 @@ class ChatMessage {
       webSearch: webSearch ?? this.webSearch,
       readUrl: readUrl ?? this.readUrl,
       excludedFromContext: excludedFromContext ?? this.excludedFromContext,
+      usage: clearUsage ? null : (usage ?? this.usage),
     );
   }
 
@@ -212,6 +220,7 @@ class ChatMessage {
         'webSearch': webSearch,
         'readUrl': readUrl,
         'excludedFromContext': excludedFromContext,
+        if (usage != null) 'usage': usage!.toJson(),
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -256,6 +265,13 @@ class ChatMessage {
       webSearch: json['webSearch'] as bool? ?? false,
       readUrl: json['readUrl'] as bool? ?? false,
       excludedFromContext: json['excludedFromContext'] as bool? ?? false,
+      usage: () {
+        final raw = json['usage'];
+        if (raw is Map) {
+          return TokenUsage.fromJson(Map<String, dynamic>.from(raw));
+        }
+        return null;
+      }(),
     );
   }
 }

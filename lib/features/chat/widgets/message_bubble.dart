@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../voice/widgets/tts_speak_button.dart';
 import '../models/chat_message.dart';
+import '../models/token_usage.dart';
 import '../models/web_search.dart';
 import '../providers/chat_provider.dart';
+import '../providers/settings_provider.dart';
+import '../services/pricing.dart';
 import 'branch_navigator.dart';
 import 'markdown_content.dart';
 
@@ -398,6 +401,14 @@ class _AssistantBubble extends ConsumerWidget {
                       .read(chatProvider.notifier)
                       .regenerateAssistant(message.id),
                 ),
+              ],
+              if (!showCursor &&
+                  message.usage != null &&
+                  ref.watch(
+                    settingsProvider.select((s) => s.showCostEstimate),
+                  )) ...[
+                const SizedBox(height: 8),
+                _UsageFooter(usage: message.usage!),
               ],
               if (!showCursor && !message.hasError) ...[
                 const SizedBox(height: 6),
@@ -969,6 +980,35 @@ class _TypingCaretState extends State<_TypingCaret>
           color: AppColors.primary,
           borderRadius: BorderRadius.circular(2),
         ),
+      ),
+    );
+  }
+}
+
+
+class _UsageFooter extends StatelessWidget {
+  const _UsageFooter({required this.usage});
+
+  final TokenUsage usage;
+
+  @override
+  Widget build(BuildContext context) {
+    final cost = usage.estimatedCostUsd;
+    final costLabel = cost == null
+        ? null
+        : '${DeepSeekPricing.formatCny(cost)} · ${DeepSeekPricing.formatUsd(cost)}';
+    final parts = <String>[
+      '本次 ${usage.promptTokens}+${usage.completionTokens} tokens',
+      if (usage.promptCacheHitTokens > 0)
+        '缓存命中 ${usage.promptCacheHitTokens}',
+      if (costLabel != null) costLabel,
+    ];
+    return Text(
+      parts.join(' · '),
+      style: const TextStyle(
+        fontSize: 11.5,
+        color: AppColors.textSecondary,
+        height: 1.3,
       ),
     );
   }
