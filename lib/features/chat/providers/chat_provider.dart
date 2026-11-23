@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/network/dio_client.dart';
+import '../models/chat_group.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import '../models/chat_attachment.dart';
@@ -19,12 +20,14 @@ const _uuid = Uuid();
 class ChatState {
   const ChatState({
     this.sessions = const [],
+    this.groups = const [],
     this.activeSessionId,
     this.isGenerating = false,
     this.jumpToMessageId,
   });
 
   final List<ChatSession> sessions;
+  final List<ChatGroup> groups;
   final String? activeSessionId;
   final bool isGenerating;
 
@@ -39,8 +42,17 @@ class ChatState {
     return null;
   }
 
+  List<ChatSession> sessionsInGroup(String groupId) {
+    return sessions.where((s) => s.groupId == groupId).toList();
+  }
+
+  List<ChatSession> get ungroupedSessions {
+    return sessions.where((s) => s.groupId == null).toList();
+  }
+
   ChatState copyWith({
     List<ChatSession>? sessions,
+    List<ChatGroup>? groups,
     String? activeSessionId,
     bool? isGenerating,
     String? jumpToMessageId,
@@ -49,6 +61,7 @@ class ChatState {
   }) {
     return ChatState(
       sessions: sessions ?? this.sessions,
+      groups: groups ?? this.groups,
       activeSessionId: clearActive
           ? null
           : (activeSessionId ?? this.activeSessionId),
@@ -77,6 +90,7 @@ class ChatNotifier extends Notifier<ChatState> {
     if (cached.sessions.isNotEmpty) {
       return ChatState(
         sessions: _sortSessions(cached.sessions),
+        groups: cached.groups,
         activeSessionId: cached.activeSessionId,
       );
     }
@@ -88,11 +102,16 @@ class ChatNotifier extends Notifier<ChatState> {
       createdAt: now,
       updatedAt: now,
     );
-    final initial = ChatState(sessions: [session], activeSessionId: session.id);
+    final initial = ChatState(
+      sessions: [session],
+      groups: cached.groups,
+      activeSessionId: session.id,
+    );
     // Persist the first empty session so relaunch keeps the same id.
     unawaited(
       SessionRepository.save(
         sessions: initial.sessions,
+        groups: initial.groups,
         activeSessionId: initial.activeSessionId,
       ),
     );
@@ -107,16 +126,21 @@ class ChatNotifier extends Notifier<ChatState> {
     _persist(immediate: true);
   }
 
-  void createSession() {
+  void createSession({String? groupId}) {
     if (state.isGenerating) {
       stopGeneration();
     }
     final now = DateTime.now();
+    final resolvedGroupId =
+        groupId != null && state.groups.any((g) => g.id == groupId)
+        ? groupId
+        : null;
     final session = ChatSession(
       id: _uuid.v4(),
       title: '新对话',
       createdAt: now,
       updatedAt: now,
+      groupId: resolvedGroupId,
     );
     state = state.copyWith(
       sessions: _sortSessions([session, ...state.sessions]),
@@ -138,6 +162,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
     state = ChatState(
       sessions: remaining,
+      groups: state.groups,
       activeSessionId: nextActive,
       isGenerating: state.activeSessionId == id ? false : state.isGenerating,
     );
@@ -162,6 +187,69 @@ class ChatNotifier extends Notifier<ChatState> {
         pinned: !session.pinned,
         updatedAt: DateTime.now(),
       );
+    }).toList();
+    state = state.copyWith(sessions: _sortSessions(sessions));
+    _persist(immediate: true);
+  }
+
+  /// Create a conversation folder. Returns the new group id, or null if name empty.
+  String? createGroup(String rawName) {
+    final name = rawName.trim();
+    if (name.isEmpty) return null;
+    final now = DateTime.now();
+    final group = ChatGroup(
+      id: _uuid.v4(),
+      name: name,
+      createdAt: now,
+      sortOrder: state.groups.length,
+    );
+    state = state.copyWith(groups: [...state.groups, group]);
+    _persist(immediate: true);
+    return group.id;
+  }
+
+  void renameGroup(String id, String rawName) {
+    final name = rawName.trim();
+    if (name.isEmpty) return;
+    final groups = state.groups.map((group) {
+      if (group.id != id) return group;
+      return group.copyWith(name: name);
+    }).toList();
+    state = state.copyWith(groups: groups);
+    _persist(immediate: true);
+  }
+
+  void toggleGroupExpanded(String id) {
+    final groups = state.groups.map((group) {
+      if (group.id != id) return group;
+      return group.copyWith(expanded: !group.expanded);
+    }).toList();
+    state = state.copyWith(groups: groups);
+    _persist(immediate: true);
+  }
+
+  /// Delete folder; sessions inside become ungrouped (not deleted).
+  void deleteGroup(String id) {
+    final groups = state.groups.where((g) => g.id != id).toList();
+    final sessions = state.sessions.map((session) {
+      if (session.groupId != id) return session;
+      return session.copyWith(clearGroup: true);
+    }).toList();
+    state = state.copyWith(
+      groups: groups,
+      sessions: _sortSessions(sessions),
+    );
+    _persist(immediate: true);
+  }
+
+  void moveSessionToGroup(String sessionId, String? groupId) {
+    if (groupId != null && !state.groups.any((g) => g.id == groupId)) return;
+    final sessions = state.sessions.map((session) {
+      if (session.id != sessionId) return session;
+      if (groupId == null) {
+        return session.copyWith(clearGroup: true, updatedAt: DateTime.now());
+      }
+      return session.copyWith(groupId: groupId, updatedAt: DateTime.now());
     }).toList();
     state = state.copyWith(sessions: _sortSessions(sessions));
     _persist(immediate: true);
@@ -509,6 +597,7 @@ class ChatNotifier extends Notifier<ChatState> {
   Future<void> _persistNow() {
     return SessionRepository.save(
       sessions: state.sessions,
+      groups: state.groups,
       activeSessionId: state.activeSessionId,
     );
   }

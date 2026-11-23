@@ -1,30 +1,53 @@
 import '../../../core/storage/hive_storage.dart';
+import '../models/chat_group.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 
-/// Local Hive persistence for chat sessions.
+/// Local Hive persistence for chat sessions and folders.
 ///
 /// Data lives in the app sandbox and is cleared only when the app is
 /// uninstalled (or the user clears app data).
 abstract final class SessionRepository {
-  static ({List<ChatSession> sessions, String? activeSessionId}) load() {
+  static ({
+    List<ChatSession> sessions,
+    List<ChatGroup> groups,
+    String? activeSessionId,
+  }) load() {
     final raw = HiveStorage.sessions.get(HiveStorage.sessionsListKey);
+    final groupsRaw = HiveStorage.sessions.get(HiveStorage.groupsListKey);
     final activeId =
         HiveStorage.sessions.get(HiveStorage.activeSessionIdKey) as String?;
 
-    if (raw is! List || raw.isEmpty) {
-      return (sessions: const [], activeSessionId: null);
+    final groups = <ChatGroup>[];
+    if (groupsRaw is List) {
+      for (final item in groupsRaw) {
+        if (item is! Map) continue;
+        try {
+          groups.add(ChatGroup.fromJson(Map<String, dynamic>.from(item)));
+        } catch (_) {
+          // Skip corrupt entries.
+        }
+      }
+      groups.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     }
 
+    if (raw is! List || raw.isEmpty) {
+      return (sessions: const [], groups: groups, activeSessionId: null);
+    }
+
+    final groupIds = groups.map((g) => g.id).toSet();
     final sessions = <ChatSession>[];
     for (final item in raw) {
       if (item is! Map) continue;
       try {
-        sessions.add(
-          _normalizeSession(
-            ChatSession.fromJson(Map<String, dynamic>.from(item)),
-          ),
+        var session = _normalizeSession(
+          ChatSession.fromJson(Map<String, dynamic>.from(item)),
         );
+        // Drop stale group refs if the folder was removed outside the app.
+        if (session.groupId != null && !groupIds.contains(session.groupId)) {
+          session = session.copyWith(clearGroup: true);
+        }
+        sessions.add(session);
       } catch (_) {
         // Skip corrupt entries rather than wiping the whole cache.
       }
@@ -34,15 +57,22 @@ abstract final class SessionRepository {
         ? activeId
         : (sessions.isEmpty ? null : sessions.first.id);
 
-    return (sessions: sessions, activeSessionId: resolvedActive);
+    return (
+      sessions: sessions,
+      groups: groups,
+      activeSessionId: resolvedActive,
+    );
   }
 
   static Future<void> save({
     required List<ChatSession> sessions,
+    required List<ChatGroup> groups,
     required String? activeSessionId,
   }) async {
     final payload = sessions.map((s) => s.toJson()).toList();
+    final groupsPayload = groups.map((g) => g.toJson()).toList();
     await HiveStorage.sessions.put(HiveStorage.sessionsListKey, payload);
+    await HiveStorage.sessions.put(HiveStorage.groupsListKey, groupsPayload);
     if (activeSessionId == null) {
       await HiveStorage.sessions.delete(HiveStorage.activeSessionIdKey);
     } else {

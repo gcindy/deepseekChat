@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/widgets/account_pill.dart';
+import '../../chat/models/chat_group.dart';
 import '../../chat/models/chat_session.dart';
 import '../../chat/providers/chat_provider.dart';
 
@@ -27,6 +28,8 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final chatState = ref.watch(chatProvider);
     final sessions = chatState.sessions;
+    final groups = chatState.groups;
+    final ungrouped = chatState.ungroupedSessions;
     final width = isDrawer
         ? null
         : (collapsed
@@ -111,7 +114,7 @@ class Sidebar extends ConsumerWidget {
                   collapsed ? 8 : 12,
                   4,
                   collapsed ? 8 : 12,
-                  12,
+                  8,
                 ),
                 child: _NewChatButton(
                   collapsed: collapsed,
@@ -122,19 +125,14 @@ class Sidebar extends ConsumerWidget {
                 ),
               ),
               if (!collapsed)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    '历史会话',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                    ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: _NewGroupButton(
+                    onPressed: () => _showCreateGroupDialog(context, ref),
                   ),
                 ),
               Expanded(
-                child: sessions.isEmpty
+                child: sessions.isEmpty && groups.isEmpty
                     ? Center(
                         child: collapsed
                             ? const SizedBox.shrink()
@@ -153,52 +151,171 @@ class Sidebar extends ConsumerWidget {
                           16,
                         ),
                         children: [
-                          for (final section in _groupSessions(sessions)) ...[
-                            if (!collapsed)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  8,
-                                  10,
-                                  8,
-                                  4,
+                          // Custom folders first (ChatGPT / 元宝 style).
+                          for (final group in groups) ...[
+                            _GroupHeader(
+                              group: group,
+                              collapsed: collapsed,
+                              sessionCount:
+                                  chatState.sessionsInGroup(group.id).length,
+                              onToggle: () {
+                                ref
+                                    .read(chatProvider.notifier)
+                                    .toggleGroupExpanded(group.id);
+                              },
+                              onNewChat: () {
+                                ref
+                                    .read(chatProvider.notifier)
+                                    .createSession(groupId: group.id);
+                                onSessionSelected?.call();
+                              },
+                              onRename: () => _showRenameGroupDialog(
+                                context,
+                                ref,
+                                group,
+                              ),
+                              onDelete: () => _confirmDeleteGroup(
+                                context,
+                                ref,
+                                group,
+                              ),
+                            ),
+                            if (group.expanded || collapsed)
+                              for (final session
+                                  in chatState.sessionsInGroup(group.id))
+                                _SessionTile(
+                                  session: session,
+                                  selected:
+                                      session.id == chatState.activeSessionId,
+                                  collapsed: collapsed,
+                                  indented: !collapsed,
+                                  groups: groups,
+                                  onTap: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .selectSession(session.id);
+                                    onSessionSelected?.call();
+                                  },
+                                  onPin: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .togglePinSession(session.id);
+                                  },
+                                  onRename: () => _showRenameDialog(
+                                    context,
+                                    ref,
+                                    session,
+                                  ),
+                                  onDelete: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .deleteSession(session.id);
+                                  },
+                                  onMoveToGroup: (groupId) {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .moveSessionToGroup(
+                                          session.id,
+                                          groupId,
+                                        );
+                                  },
+                                  onCreateGroupAndMove: () =>
+                                      _showCreateGroupDialog(
+                                        context,
+                                        ref,
+                                        moveSessionId: session.id,
+                                      ),
                                 ),
+                          ],
+                          // Ungrouped sessions by time.
+                          if (ungrouped.isNotEmpty) ...[
+                            if (!collapsed && groups.isNotEmpty)
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
                                 child: Text(
-                                  section.label,
-                                  style: const TextStyle(
+                                  '历史会话',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              )
+                            else if (!collapsed && groups.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(8, 4, 8, 4),
+                                child: Text(
+                                  '历史会话',
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
                               ),
-                            for (final session in section.sessions)
-                              _SessionTile(
-                                session: session,
-                                selected:
-                                    session.id == chatState.activeSessionId,
-                                collapsed: collapsed,
-                                onTap: () {
-                                  ref
-                                      .read(chatProvider.notifier)
-                                      .selectSession(session.id);
-                                  onSessionSelected?.call();
-                                },
-                                onPin: () {
-                                  ref
-                                      .read(chatProvider.notifier)
-                                      .togglePinSession(session.id);
-                                },
-                                onRename: () => _showRenameDialog(
-                                  context,
-                                  ref,
-                                  session,
+                            for (final section
+                                in _groupSessionsByTime(ungrouped)) ...[
+                              if (!collapsed)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    10,
+                                    8,
+                                    4,
+                                  ),
+                                  child: Text(
+                                    section.label,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
                                 ),
-                                onDelete: () {
-                                  ref
-                                      .read(chatProvider.notifier)
-                                      .deleteSession(session.id);
-                                },
-                              ),
+                              for (final session in section.sessions)
+                                _SessionTile(
+                                  session: session,
+                                  selected:
+                                      session.id == chatState.activeSessionId,
+                                  collapsed: collapsed,
+                                  groups: groups,
+                                  onTap: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .selectSession(session.id);
+                                    onSessionSelected?.call();
+                                  },
+                                  onPin: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .togglePinSession(session.id);
+                                  },
+                                  onRename: () => _showRenameDialog(
+                                    context,
+                                    ref,
+                                    session,
+                                  ),
+                                  onDelete: () {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .deleteSession(session.id);
+                                  },
+                                  onMoveToGroup: (groupId) {
+                                    ref
+                                        .read(chatProvider.notifier)
+                                        .moveSessionToGroup(
+                                          session.id,
+                                          groupId,
+                                        );
+                                  },
+                                  onCreateGroupAndMove: () =>
+                                      _showCreateGroupDialog(
+                                        context,
+                                        ref,
+                                        moveSessionId: session.id,
+                                      ),
+                                ),
+                            ],
                           ],
                         ],
                       ),
@@ -251,6 +368,117 @@ class Sidebar extends ConsumerWidget {
     if (result == null) return;
     ref.read(chatProvider.notifier).renameSession(session.id, result);
   }
+
+  Future<void> _showCreateGroupDialog(
+    BuildContext context,
+    WidgetRef ref, {
+    String? moveSessionId,
+  }) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('新建分组'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 24,
+            decoration: const InputDecoration(
+              hintText: '例如：工作、学习、项目…',
+              counterText: '',
+            ),
+            onSubmitted: (value) => Navigator.of(ctx).pop(value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(controller.text),
+              child: const Text('创建'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null) return;
+    final groupId = ref.read(chatProvider.notifier).createGroup(result);
+    if (groupId != null && moveSessionId != null) {
+      ref.read(chatProvider.notifier).moveSessionToGroup(moveSessionId, groupId);
+    }
+  }
+
+  Future<void> _showRenameGroupDialog(
+    BuildContext context,
+    WidgetRef ref,
+    ChatGroup group,
+  ) async {
+    final controller = TextEditingController(text: group.name);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('重命名分组'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 24,
+            decoration: const InputDecoration(
+              hintText: '输入分组名称',
+              counterText: '',
+            ),
+            onSubmitted: (value) => Navigator.of(ctx).pop(value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(controller.text),
+              child: const Text('保存'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null) return;
+    ref.read(chatProvider.notifier).renameGroup(group.id, result);
+  }
+
+  Future<void> _confirmDeleteGroup(
+    BuildContext context,
+    WidgetRef ref,
+    ChatGroup group,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('删除分组'),
+          content: Text(
+            '确定删除「${group.name}」？分组内的会话会移回历史列表，不会被删除。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) return;
+    ref.read(chatProvider.notifier).deleteGroup(group.id);
+  }
 }
 
 class _SessionSection {
@@ -260,7 +488,7 @@ class _SessionSection {
   final List<ChatSession> sessions;
 }
 
-List<_SessionSection> _groupSessions(List<ChatSession> sessions) {
+List<_SessionSection> _groupSessionsByTime(List<ChatSession> sessions) {
   final now = DateTime.now();
   final todayStart = DateTime(now.year, now.month, now.day);
   final yesterdayStart = todayStart.subtract(const Duration(days: 1));
@@ -290,8 +518,7 @@ List<_SessionSection> _groupSessions(List<ChatSession> sessions) {
   }
 
   return [
-    if (pinned.isNotEmpty)
-      _SessionSection(label: '置顶', sessions: pinned),
+    if (pinned.isNotEmpty) _SessionSection(label: '置顶', sessions: pinned),
     if (today.isNotEmpty) _SessionSection(label: '今天', sessions: today),
     if (yesterday.isNotEmpty)
       _SessionSection(label: '昨天', sessions: yesterday),
@@ -381,6 +608,189 @@ class _NewChatButton extends StatelessWidget {
   }
 }
 
+class _NewGroupButton extends StatelessWidget {
+  const _NewGroupButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: const Row(
+            children: [
+              Icon(
+                Icons.create_new_folder_outlined,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
+              SizedBox(width: 8),
+              Text(
+                '新建分组',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
+    required this.group,
+    required this.sessionCount,
+    required this.onToggle,
+    required this.onNewChat,
+    required this.onRename,
+    required this.onDelete,
+    this.collapsed = false,
+  });
+
+  final ChatGroup group;
+  final int sessionCount;
+  final bool collapsed;
+  final VoidCallback onToggle;
+  final VoidCallback onNewChat;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Tooltip(
+          message: group.name,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(10),
+              child: const SizedBox(
+                height: 40,
+                child: Icon(
+                  Icons.folder_outlined,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onToggle,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 2, 4),
+            child: Row(
+              children: [
+                Icon(
+                  group.expanded
+                      ? Icons.expand_more
+                      : Icons.chevron_right,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  group.expanded
+                      ? Icons.folder_open_outlined
+                      : Icons.folder_outlined,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    group.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (sessionCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 2),
+                    child: Text(
+                      '$sessionCount',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                PopupMenuButton<_GroupAction>(
+                  tooltip: '更多',
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(
+                    Icons.more_horiz,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                  onSelected: (action) {
+                    switch (action) {
+                      case _GroupAction.newChat:
+                        onNewChat();
+                      case _GroupAction.rename:
+                        onRename();
+                      case _GroupAction.delete:
+                        onDelete();
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: _GroupAction.newChat,
+                      child: Text('在分组中新建对话'),
+                    ),
+                    PopupMenuItem(
+                      value: _GroupAction.rename,
+                      child: Text('重命名'),
+                    ),
+                    PopupMenuItem(
+                      value: _GroupAction.delete,
+                      child: Text('删除分组'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SessionTile extends StatelessWidget {
   const _SessionTile({
     required this.session,
@@ -389,16 +799,24 @@ class _SessionTile extends StatelessWidget {
     required this.onPin,
     required this.onRename,
     required this.onDelete,
+    required this.onMoveToGroup,
+    required this.onCreateGroupAndMove,
+    required this.groups,
     this.collapsed = false,
+    this.indented = false,
   });
 
   final ChatSession session;
   final bool selected;
   final bool collapsed;
+  final bool indented;
+  final List<ChatGroup> groups;
   final VoidCallback onTap;
   final VoidCallback onPin;
   final VoidCallback onRename;
   final VoidCallback onDelete;
+  final ValueChanged<String?> onMoveToGroup;
+  final VoidCallback onCreateGroupAndMove;
 
   @override
   Widget build(BuildContext context) {
@@ -430,7 +848,7 @@ class _SessionTile extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: EdgeInsets.fromLTRB(indented ? 14 : 0, 2, 0, 2),
       child: Material(
         color: selected ? AppColors.hover : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
@@ -461,7 +879,7 @@ class _SessionTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                PopupMenuButton<_SessionAction>(
+                PopupMenuButton<_SessionMenuValue>(
                   tooltip: '更多',
                   padding: EdgeInsets.zero,
                   icon: const Icon(
@@ -469,30 +887,83 @@ class _SessionTile extends StatelessWidget {
                     size: 18,
                     color: AppColors.textSecondary,
                   ),
-                  onSelected: (action) {
-                    switch (action) {
+                  onSelected: (value) {
+                    switch (value.action) {
                       case _SessionAction.pin:
                         onPin();
                       case _SessionAction.rename:
                         onRename();
                       case _SessionAction.delete:
                         onDelete();
+                      case _SessionAction.moveToGroup:
+                        onMoveToGroup(value.groupId);
+                      case _SessionAction.createGroup:
+                        onCreateGroupAndMove();
+                      case _SessionAction.removeFromGroup:
+                        onMoveToGroup(null);
                     }
                   },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: _SessionAction.pin,
-                      child: Text(session.pinned ? '取消置顶' : '置顶'),
-                    ),
-                    const PopupMenuItem(
-                      value: _SessionAction.rename,
-                      child: Text('重命名'),
-                    ),
-                    const PopupMenuItem(
-                      value: _SessionAction.delete,
-                      child: Text('删除'),
-                    ),
-                  ],
+                  itemBuilder: (context) {
+                    final items = <PopupMenuEntry<_SessionMenuValue>>[
+                      PopupMenuItem(
+                        value: const _SessionMenuValue(_SessionAction.pin),
+                        child: Text(session.pinned ? '取消置顶' : '置顶'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SessionMenuValue(_SessionAction.rename),
+                        child: Text('重命名'),
+                      ),
+                    ];
+
+                    if (groups.isNotEmpty) {
+                      items.add(
+                        const PopupMenuDivider(),
+                      );
+                      for (final group in groups) {
+                        final isCurrent = session.groupId == group.id;
+                        items.add(
+                          PopupMenuItem(
+                            value: _SessionMenuValue(
+                              _SessionAction.moveToGroup,
+                              groupId: group.id,
+                            ),
+                            enabled: !isCurrent,
+                            child: Text(
+                              isCurrent ? '已在「${group.name}」' : '移至「${group.name}」',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+
+                    items.add(
+                      const PopupMenuItem(
+                        value: _SessionMenuValue(_SessionAction.createGroup),
+                        child: Text('新建分组并移入'),
+                      ),
+                    );
+
+                    if (session.groupId != null) {
+                      items.add(
+                        const PopupMenuItem(
+                          value: _SessionMenuValue(
+                            _SessionAction.removeFromGroup,
+                          ),
+                          child: Text('移出分组'),
+                        ),
+                      );
+                    }
+
+                    items.addAll(const [
+                      PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: _SessionMenuValue(_SessionAction.delete),
+                        child: Text('删除'),
+                      ),
+                    ]);
+
+                    return items;
+                  },
                 ),
               ],
             ),
@@ -503,4 +974,20 @@ class _SessionTile extends StatelessWidget {
   }
 }
 
-enum _SessionAction { pin, rename, delete }
+enum _SessionAction {
+  pin,
+  rename,
+  delete,
+  moveToGroup,
+  createGroup,
+  removeFromGroup,
+}
+
+class _SessionMenuValue {
+  const _SessionMenuValue(this.action, {this.groupId});
+
+  final _SessionAction action;
+  final String? groupId;
+}
+
+enum _GroupAction { newChat, rename, delete }

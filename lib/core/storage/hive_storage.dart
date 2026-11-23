@@ -7,6 +7,7 @@ abstract final class HiveStorage {
 
   static const String sessionsListKey = 'sessions';
   static const String activeSessionIdKey = 'active_session_id';
+  static const String groupsListKey = 'groups';
 
   static Future<void> init() async {
     await Hive.initFlutter();

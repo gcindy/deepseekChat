@@ -8,6 +8,7 @@ class ChatSession {
     required this.updatedAt,
     this.messages = const [],
     this.pinned = false,
+    this.groupId,
   });
 
   final String id;
@@ -16,6 +17,9 @@ class ChatSession {
   final DateTime updatedAt;
   final List<ChatMessage> messages;
   final bool pinned;
+
+  /// Optional folder id (ChatGPT / 元宝 style grouping).
+  final String? groupId;
 
   bool get isEmpty => messages.isEmpty;
 
@@ -26,6 +30,8 @@ class ChatSession {
     DateTime? updatedAt,
     List<ChatMessage>? messages,
     bool? pinned,
+    String? groupId,
+    bool clearGroup = false,
   }) {
     return ChatSession(
       id: id ?? this.id,
@@ -34,6 +40,7 @@ class ChatSession {
       updatedAt: updatedAt ?? this.updatedAt,
       messages: messages ?? this.messages,
       pinned: pinned ?? this.pinned,
+      groupId: clearGroup ? null : (groupId ?? this.groupId),
     );
   }
 
@@ -44,6 +51,7 @@ class ChatSession {
         'updatedAt': updatedAt.toIso8601String(),
         'messages': messages.map((m) => m.toJson()).toList(),
         'pinned': pinned,
+        if (groupId != null) 'groupId': groupId,
       };
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
@@ -56,6 +64,7 @@ class ChatSession {
           .map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       pinned: json['pinned'] as bool? ?? false,
+      groupId: json['groupId'] as String?,
     );
   }
 }
