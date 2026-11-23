@@ -28,7 +28,11 @@ class ChatStreamChunk {
 }
 
 class DeepSeekApiException implements Exception {
-  DeepSeekApiException(this.message, {this.statusCode, this.isTokenLimit = false});
+  DeepSeekApiException(
+    this.message, {
+    this.statusCode,
+    this.isTokenLimit = false,
+  });
 
   final String message;
   final int? statusCode;
@@ -64,10 +68,7 @@ class BalanceInfo {
 
 /// Account balance payload from DeepSeek.
 class UserBalance {
-  const UserBalance({
-    required this.isAvailable,
-    required this.balanceInfos,
-  });
+  const UserBalance({required this.isAvailable, required this.balanceInfos});
 
   final bool isAvailable;
   final List<BalanceInfo> balanceInfos;
@@ -159,11 +160,7 @@ class DeepSeekApi {
 
     final payloadMessages = <Map<String, dynamic>>[
       if (webSearch)
-        {
-          'role': 'system',
-          'content':
-              '你可以使用最新的公开知识回答问题；若不确定时效性，请明确说明依据与局限。',
-        },
+        {'role': 'system', 'content': '你可以使用最新的公开知识回答问题；若不确定时效性，请明确说明依据与局限。'},
       ...messages
           .where(
             (m) =>
@@ -178,11 +175,7 @@ class DeepSeekApi {
     try {
       response = await _dio.post<ResponseBody>(
         ApiConstants.chatCompletionsPath,
-        data: {
-          'model': model,
-          'messages': payloadMessages,
-          'stream': true,
-        },
+        data: {'model': model, 'messages': payloadMessages, 'stream': true},
         options: Options(
           responseType: ResponseType.stream,
           receiveTimeout: Duration.zero,
@@ -292,7 +285,8 @@ class DeepSeekApi {
     }
 
     final lower = (serverMessage ?? e.message ?? '').toLowerCase();
-    final tokenLimit = status == 400 &&
+    final tokenLimit =
+        status == 400 &&
             (lower.contains('context') ||
                 lower.contains('token') ||
                 lower.contains('maximum')) ||
@@ -304,17 +298,11 @@ class DeepSeekApi {
         e.type == DioExceptionType.receiveTimeout ||
         e.type == DioExceptionType.sendTimeout ||
         e.type == DioExceptionType.connectionError) {
-      return DeepSeekApiException(
-        '网络连接失败，请检查网络后重试',
-        statusCode: status,
-      );
+      return DeepSeekApiException('网络连接失败，请检查网络后重试', statusCode: status);
     }
 
     if (status == 401) {
-      return DeepSeekApiException(
-        'API Key 无效或已过期，请重新配置',
-        statusCode: status,
-      );
+      return DeepSeekApiException('API Key 无效或已过期，请重新配置', statusCode: status);
     }
 
     if (status == 402 || tokenLimit) {
@@ -326,10 +314,7 @@ class DeepSeekApi {
     }
 
     if (status == 429) {
-      return DeepSeekApiException(
-        '请求过于频繁，请稍后再试',
-        statusCode: status,
-      );
+      return DeepSeekApiException('请求过于频繁，请稍后再试', statusCode: status);
     }
 
     return DeepSeekApiException(

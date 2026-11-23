@@ -77,9 +77,7 @@ class MarkdownContent extends StatelessWidget {
       ),
       blockquotePadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       horizontalRuleDecoration: const BoxDecoration(
-        border: Border(
-          top: BorderSide(color: AppColors.border, width: 1),
-        ),
+        border: Border(top: BorderSide(color: AppColors.border, width: 1)),
       ),
       tableHead: const TextStyle(
         fontSize: 13.5,
@@ -118,9 +116,7 @@ class MarkdownContent extends StatelessWidget {
       selectable: selectable,
       styleSheet: sheet,
       softLineBreak: true,
-      builders: {
-        'code': _HighlightCodeBuilder(),
-      },
+      builders: {'code': _HighlightCodeBuilder()},
     );
   }
 }
@@ -128,7 +124,8 @@ class MarkdownContent extends StatelessWidget {
 class _HighlightCodeBuilder extends MarkdownElementBuilder {
   @override
   Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
-    final isBlock = element.attributes['class'] != null ||
+    final isBlock =
+        element.attributes['class'] != null ||
         (element.textContent.contains('\n'));
 
     if (!isBlock) {
@@ -140,10 +137,8 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
         ),
         child: Text(
           element.textContent,
-          style: preferredStyle?.copyWith(
-                fontFamily: 'monospace',
-                fontSize: 13,
-              ) ??
+          style:
+              preferredStyle?.copyWith(fontFamily: 'monospace', fontSize: 13) ??
               const TextStyle(fontFamily: 'monospace', fontSize: 13),
         ),
       );

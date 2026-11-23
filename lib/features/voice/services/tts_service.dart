@@ -35,10 +35,8 @@ class TtsService {
 
   Stream<TtsPlaybackSnapshot> get snapshots => _stateController.stream;
 
-  TtsPlaybackSnapshot get current => TtsPlaybackSnapshot(
-        state: _state,
-        messageId: _playingMessageId,
-      );
+  TtsPlaybackSnapshot get current =>
+      TtsPlaybackSnapshot(state: _state, messageId: _playingMessageId);
 
   /// Play [text] for [messageId]. Re-tapping the same message barges in (stop).
   Future<void> toggleSpeak({
@@ -54,11 +52,7 @@ class TtsService {
     }
 
     await stop();
-    await speak(
-      apiKey: apiKey,
-      messageId: messageId,
-      text: text,
-    );
+    await speak(apiKey: apiKey, messageId: messageId, text: text);
   }
 
   Future<void> speak({
@@ -209,10 +203,7 @@ class TtsService {
 }
 
 class TtsPlaybackSnapshot {
-  const TtsPlaybackSnapshot({
-    required this.state,
-    required this.messageId,
-  });
+  const TtsPlaybackSnapshot({required this.state, required this.messageId});
 
   final TtsPlaybackState state;
   final String? messageId;

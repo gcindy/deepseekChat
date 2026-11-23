@@ -23,10 +23,7 @@ class MessageBubble extends ConsumerWidget {
     if (message.isUser) {
       return _UserBubble(message: message);
     }
-    return _AssistantBubble(
-      message: message,
-      showRegenerate: showRegenerate,
-    );
+    return _AssistantBubble(message: message, showRegenerate: showRegenerate);
   }
 }
 
@@ -42,9 +39,7 @@ class _UserBubble extends StatelessWidget {
         return Align(
           alignment: Alignment.centerRight,
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: constraints.maxWidth * 0.82,
-            ),
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
             child: Container(
               margin: const EdgeInsets.symmetric(vertical: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -134,10 +129,7 @@ class _SentAttachmentChip extends StatelessWidget {
 }
 
 class _AssistantBubble extends ConsumerWidget {
-  const _AssistantBubble({
-    required this.message,
-    required this.showRegenerate,
-  });
+  const _AssistantBubble({required this.message, required this.showRegenerate});
 
   final ChatMessage message;
   final bool showRegenerate;
@@ -146,7 +138,8 @@ class _AssistantBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final showCursor = message.isStreaming;
     final hasReasoning =
-        message.reasoningContent != null && message.reasoningContent!.isNotEmpty;
+        message.reasoningContent != null &&
+        message.reasoningContent!.isNotEmpty;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -178,17 +171,12 @@ class _AssistantBubble extends ConsumerWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Flexible(
-                    child: MarkdownContent(data: message.content),
-                  ),
+                  Flexible(child: MarkdownContent(data: message.content)),
                   if (showCursor) const _TypingCaret(),
                 ],
               )
             else if (!message.hasError)
-              const Text(
-                '…',
-                style: TextStyle(color: AppColors.textSecondary),
-              ),
+              const Text('…', style: TextStyle(color: AppColors.textSecondary)),
             if (message.hasError) ...[
               const SizedBox(height: 10),
               _ErrorRetryBanner(
@@ -204,8 +192,7 @@ class _AssistantBubble extends ConsumerWidget {
                 messageId: message.id,
                 text: message.content,
                 showRegenerate: showRegenerate,
-                onRegenerate: () =>
-                    ref.read(chatProvider.notifier).retryLast(),
+                onRegenerate: () => ref.read(chatProvider.notifier).retryLast(),
               ),
             ],
           ],
@@ -232,10 +219,7 @@ class _AssistantActions extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('已复制到剪贴板'),
-        duration: Duration(seconds: 1),
-      ),
+      const SnackBar(content: Text('已复制到剪贴板'), duration: Duration(seconds: 1)),
     );
   }
 
@@ -399,10 +383,7 @@ class _TypingCaretState extends State<_TypingCaret>
 }
 
 class _ErrorRetryBanner extends StatelessWidget {
-  const _ErrorRetryBanner({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorRetryBanner({required this.message, required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;

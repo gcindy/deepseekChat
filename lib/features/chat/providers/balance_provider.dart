@@ -8,9 +8,7 @@ import 'settings_provider.dart';
 class BalanceNotifier extends AsyncNotifier<UserBalance?> {
   @override
   Future<UserBalance?> build() async {
-    final apiKey = ref.watch(
-      settingsProvider.select((s) => s.resolvedApiKey),
-    );
+    final apiKey = ref.watch(settingsProvider.select((s) => s.resolvedApiKey));
     if (apiKey.isEmpty) return null;
     return ref.read(deepSeekApiProvider).getUserBalance(apiKey: apiKey);
   }
@@ -25,5 +23,6 @@ class BalanceNotifier extends AsyncNotifier<UserBalance?> {
   }
 }
 
-final balanceProvider =
-    AsyncNotifierProvider<BalanceNotifier, UserBalance?>(BalanceNotifier.new);
+final balanceProvider = AsyncNotifierProvider<BalanceNotifier, UserBalance?>(
+  BalanceNotifier.new,
+);

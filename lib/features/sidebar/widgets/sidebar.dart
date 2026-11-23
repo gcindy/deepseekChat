@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../auth/widgets/account_pill.dart';
 import '../../chat/models/chat_session.dart';
 import '../../chat/providers/chat_provider.dart';
-import '../../chat/screens/settings_screen.dart';
 
 /// Conversation history panel used both as Drawer (mobile) and fixed rail (desktop).
 class Sidebar extends ConsumerWidget {
@@ -30,8 +30,8 @@ class Sidebar extends ConsumerWidget {
     final width = isDrawer
         ? null
         : (collapsed
-            ? AppConstants.sidebarCollapsedWidth
-            : AppConstants.sidebarWidth);
+              ? AppConstants.sidebarCollapsedWidth
+              : AppConstants.sidebarWidth);
 
     return Material(
       color: AppColors.sidebarBg,
@@ -91,8 +91,7 @@ class Sidebar extends ConsumerWidget {
                           if (isDrawer)
                             IconButton(
                               tooltip: '关闭',
-                              onPressed: () =>
-                                  Navigator.of(context).maybePop(),
+                              onPressed: () => Navigator.of(context).maybePop(),
                               icon: const Icon(Icons.close, size: 20),
                             )
                           else if (onToggleCollapse != null)
@@ -178,19 +177,7 @@ class Sidebar extends ConsumerWidget {
                       ),
               ),
               const Divider(height: 1, color: AppColors.border),
-              if (collapsed)
-                IconButton(
-                  tooltip: '设置',
-                  onPressed: () => _openSettings(context),
-                  icon: const Icon(Icons.settings_outlined, size: 20),
-                )
-              else
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.settings_outlined, size: 20),
-                  title: const Text('设置', style: TextStyle(fontSize: 14)),
-                  onTap: () => _openSettings(context),
-                ),
+              AccountPill(collapsed: collapsed, closeDrawerFirst: isDrawer),
               const SizedBox(height: 8),
             ],
           ),
@@ -198,25 +185,10 @@ class Sidebar extends ConsumerWidget {
       ),
     );
   }
-
-  void _openSettings(BuildContext context) {
-    final navigator = Navigator.of(context);
-    if (isDrawer) {
-      navigator.pop();
-    }
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => const SettingsScreen(),
-      ),
-    );
-  }
 }
 
 class _NewChatButton extends StatelessWidget {
-  const _NewChatButton({
-    required this.onPressed,
-    this.collapsed = false,
-  });
+  const _NewChatButton({required this.onPressed, this.collapsed = false});
 
   final VoidCallback onPressed;
   final bool collapsed;
@@ -329,9 +301,7 @@ class _SessionTile extends StatelessWidget {
                 child: Icon(
                   Icons.chat_bubble_outline,
                   size: 16,
-                  color: selected
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
               ),
             ),
@@ -355,9 +325,7 @@ class _SessionTile extends StatelessWidget {
                 Icon(
                   Icons.chat_bubble_outline,
                   size: 16,
-                  color: selected
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -367,8 +335,7 @@ class _SessionTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13.5,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       color: AppColors.textPrimary,
                     ),
                   ),

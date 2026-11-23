@@ -124,11 +124,9 @@ class _VoiceRecordingSheetState extends ConsumerState<VoiceRecordingSheet> {
       }
 
       _asrCancel = CancelToken();
-      final result = await ref.read(asrServiceProvider).transcribe(
-            apiKey: apiKey,
-            filePath: path,
-            cancelToken: _asrCancel,
-          );
+      final result = await ref
+          .read(asrServiceProvider)
+          .transcribe(apiKey: apiKey, filePath: path, cancelToken: _asrCancel);
 
       if (!mounted) return;
       Navigator.of(context).pop(result.text);
@@ -234,10 +232,7 @@ class _VoiceRecordingSheetState extends ConsumerState<VoiceRecordingSheet> {
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFFCF1322),
-                  fontSize: 13,
-                ),
+                style: const TextStyle(color: Color(0xFFCF1322), fontSize: 13),
               ),
             ],
             const SizedBox(height: 20),

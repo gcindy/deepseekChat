@@ -28,7 +28,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
   void initState() {
     super.initState();
     _controller = TextEditingController();
-    _focusNode = FocusNode(onKeyEvent: _onKeyEvent)..addListener(_onFocusChange);
+    _focusNode = FocusNode(onKeyEvent: _onKeyEvent)
+      ..addListener(_onFocusChange);
   }
 
   void _onFocusChange() {
@@ -52,8 +53,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
     final composer = ref.read(composerProvider);
     final attachments = ref.read(attachmentProvider);
     final isGenerating = ref.read(chatProvider).isGenerating;
-    final canSend =
-        !isGenerating && attachments.canSendWithText(composer.text);
+    final canSend = !isGenerating && attachments.canSendWithText(composer.text);
     if (canSend) {
       _onSend();
     }
@@ -88,8 +88,8 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
     final next = current.isEmpty
         ? transcript
         : (current.endsWith(' ') || current.endsWith('\n')
-            ? '$current$transcript'
-            : '$current $transcript');
+              ? '$current$transcript'
+              : '$current $transcript');
     _controller.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
@@ -108,9 +108,7 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
     if (!ref.read(settingsProvider).hasApiKey) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('请先在设置中配置 DeepSeek API Key'),
-        ),
+        const SnackBar(content: Text('请先在设置中配置 DeepSeek API Key')),
       );
       return;
     }
@@ -351,9 +349,7 @@ class _RoundIconButton extends StatelessWidget {
               size: 18,
               color: filled
                   ? Colors.white
-                  : (enabled
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary),
+                  : (enabled ? AppColors.textPrimary : AppColors.textSecondary),
             ),
           ),
         ),

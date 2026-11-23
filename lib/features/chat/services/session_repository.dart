@@ -60,10 +60,7 @@ abstract final class SessionRepository {
           m.status != MessageStatus.pending) {
         return m;
       }
-      return m.copyWith(
-        status: MessageStatus.cancelled,
-        clearError: true,
-      );
+      return m.copyWith(status: MessageStatus.cancelled, clearError: true);
     }).toList();
 
     return session.copyWith(messages: messages);

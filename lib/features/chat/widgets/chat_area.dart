@@ -26,8 +26,7 @@ class ChatArea extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(chatProvider.select((s) => s.activeSession));
-    final isGenerating =
-        ref.watch(chatProvider.select((s) => s.isGenerating));
+    final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
     final rawTitle = session?.title ?? 'DeepSeekChat';
     final title = _shortTitle(rawTitle);
     final isEmpty = session == null || session.isEmpty;
@@ -52,11 +51,7 @@ class ChatArea extends ConsumerWidget {
                     icon: const Icon(Icons.menu),
                   )
                 : null,
-            title: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
               if (showSettingsButton)
                 IconButton(

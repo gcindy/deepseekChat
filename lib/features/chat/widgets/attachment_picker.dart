@@ -80,8 +80,8 @@ class AttachmentPreviewBar extends ConsumerWidget {
                   ref.read(attachmentProvider.notifier).remove(attachment.id),
               onRetry: attachment.hasFailed
                   ? () => ref
-                      .read(attachmentProvider.notifier)
-                      .retry(attachment.id)
+                        .read(attachmentProvider.notifier)
+                        .retry(attachment.id)
                   : null,
             );
           },
@@ -216,7 +216,9 @@ class _FileThumb extends StatelessWidget {
     if (name.endsWith('.doc') || name.endsWith('.docx')) {
       return Icons.description_outlined;
     }
-    if (name.endsWith('.xls') || name.endsWith('.xlsx') || name.endsWith('.csv')) {
+    if (name.endsWith('.xls') ||
+        name.endsWith('.xlsx') ||
+        name.endsWith('.csv')) {
       return Icons.table_chart_outlined;
     }
     if (name.endsWith('.ppt') || name.endsWith('.pptx')) {
@@ -253,8 +255,8 @@ class _FileThumb extends StatelessWidget {
                   attachment.hasFailed
                       ? (attachment.errorMessage ?? '上传失败')
                       : attachment.isUploading
-                          ? '上传中 ${(attachment.uploadProgress * 100).clamp(0, 100).toStringAsFixed(0)}%'
-                          : attachment.displaySize,
+                      ? '上传中 ${(attachment.uploadProgress * 100).clamp(0, 100).toStringAsFixed(0)}%'
+                      : attachment.displaySize,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

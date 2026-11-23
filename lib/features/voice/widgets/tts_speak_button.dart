@@ -30,9 +30,9 @@ class TtsSpeakButton extends ConsumerWidget {
               await ref.read(ttsProvider.notifier).toggle(messageId, text);
               final err = ref.read(ttsProvider).errorMessage;
               if (err != null && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(err)),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(err)));
               }
             },
       icon: loading

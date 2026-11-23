@@ -40,9 +40,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           .read(settingsProvider.notifier)
           .setApiKey(_apiKeyController.text);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('API Key 已保存')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('API Key 已保存')));
       }
     } finally {
       if (mounted) setState(() => _savingKey = false);
@@ -56,9 +56,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('设置'),
-      ),
+      appBar: AppBar(title: const Text('设置')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -187,10 +185,7 @@ class _BalanceCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: onRetry,
-                      child: const Text('重试'),
-                    ),
+                    TextButton(onPressed: onRetry, child: const Text('重试')),
                   ],
                 ),
                 data: (balance) {

@@ -43,8 +43,9 @@ class ChatState {
   }) {
     return ChatState(
       sessions: sessions ?? this.sessions,
-      activeSessionId:
-          clearActive ? null : (activeSessionId ?? this.activeSessionId),
+      activeSessionId: clearActive
+          ? null
+          : (activeSessionId ?? this.activeSessionId),
       isGenerating: isGenerating ?? this.isGenerating,
     );
   }
@@ -78,10 +79,7 @@ class ChatNotifier extends Notifier<ChatState> {
       createdAt: now,
       updatedAt: now,
     );
-    final initial = ChatState(
-      sessions: [session],
-      activeSessionId: session.id,
-    );
+    final initial = ChatState(sessions: [session], activeSessionId: session.id);
     // Persist the first empty session so relaunch keeps the same id.
     unawaited(
       SessionRepository.save(
@@ -122,8 +120,9 @@ class ChatNotifier extends Notifier<ChatState> {
     if (state.activeSessionId == id && state.isGenerating) {
       stopGeneration();
     }
-    final remaining =
-        state.sessions.where((session) => session.id != id).toList();
+    final remaining = state.sessions
+        .where((session) => session.id != id)
+        .toList();
     final nextActive = state.activeSessionId == id
         ? (remaining.isEmpty ? null : remaining.first.id)
         : state.activeSessionId;
@@ -158,8 +157,9 @@ class ChatNotifier extends Notifier<ChatState> {
     _deepThinkForCurrent = composer.deepThinkEnabled;
     _webSearchForCurrent = composer.webSearchEnabled;
 
-    final attachments =
-        ref.read(attachmentProvider.notifier).takeReadyAttachments();
+    final attachments = ref
+        .read(attachmentProvider.notifier)
+        .takeReadyAttachments();
 
     final now = DateTime.now();
     final displayText = text.isNotEmpty
@@ -187,8 +187,8 @@ class ChatNotifier extends Notifier<ChatState> {
         : (attachments.isNotEmpty ? attachments.first.name : '新对话');
     final title = session.title == '新对话'
         ? (titleSource.length > 24
-            ? '${titleSource.substring(0, 24)}…'
-            : titleSource)
+              ? '${titleSource.substring(0, 24)}…'
+              : titleSource)
         : session.title;
 
     _replaceSession(
@@ -422,10 +422,7 @@ class ChatNotifier extends Notifier<ChatState> {
           clearError: errorMessage == null && status != MessageStatus.error,
         );
       }).toList();
-      return session.copyWith(
-        messages: messages,
-        updatedAt: DateTime.now(),
-      );
+      return session.copyWith(messages: messages, updatedAt: DateTime.now());
     }).toList();
 
     state = state.copyWith(sessions: sessions);
@@ -440,10 +437,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final sessions = state.sessions
         .map((s) => s.id == session.id ? session : s)
         .toList();
-    state = state.copyWith(
-      sessions: sessions,
-      isGenerating: isGenerating,
-    );
+    state = state.copyWith(sessions: sessions, isGenerating: isGenerating);
     _persist(immediate: persistImmediate);
   }
 
@@ -466,4 +460,6 @@ class ChatNotifier extends Notifier<ChatState> {
   }
 }
 
-final chatProvider = NotifierProvider<ChatNotifier, ChatState>(ChatNotifier.new);
+final chatProvider = NotifierProvider<ChatNotifier, ChatState>(
+  ChatNotifier.new,
+);

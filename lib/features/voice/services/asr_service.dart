@@ -48,10 +48,7 @@ class AsrService {
     }
 
     final form = FormData.fromMap({
-      'file': await MultipartFile.fromFile(
-        filePath,
-        filename: 'speech.wav',
-      ),
+      'file': await MultipartFile.fromFile(filePath, filename: 'speech.wav'),
     });
 
     try {

@@ -45,9 +45,7 @@ class _MessageListState extends ConsumerState<MessageList> {
     final messages = ref.watch(
       chatProvider.select((s) => s.activeSession?.messages ?? const []),
     );
-    final isGenerating = ref.watch(
-      chatProvider.select((s) => s.isGenerating),
-    );
+    final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
 
     final fingerprint = messages
         .map((m) => '${m.id}:${m.content.length}:${m.status.name}')
@@ -71,7 +69,8 @@ class _MessageListState extends ConsumerState<MessageList> {
           itemCount: messages.length,
           itemBuilder: (context, index) {
             final ChatMessage message = messages[index];
-            final isLastAssistant = !message.isUser &&
+            final isLastAssistant =
+                !message.isUser &&
                 index == messages.lastIndexWhere((m) => !m.isUser);
             return MessageBubble(
               key: ValueKey(message.id),

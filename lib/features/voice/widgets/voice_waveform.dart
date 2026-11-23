@@ -6,11 +6,7 @@ import '../../../core/theme/app_theme.dart';
 
 /// Lightweight animated bars driven by mic amplitude samples.
 class VoiceWaveform extends StatelessWidget {
-  const VoiceWaveform({
-    super.key,
-    required this.levels,
-    this.height = 48,
-  });
+  const VoiceWaveform({super.key, required this.levels, this.height = 48});
 
   final List<double> levels;
   final double height;
@@ -26,9 +22,7 @@ class VoiceWaveform extends StatelessWidget {
         children: [
           for (var i = 0; i < bars.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
-            Expanded(
-              child: _Bar(level: bars[i]),
-            ),
+            Expanded(child: _Bar(level: bars[i])),
           ],
         ],
       ),

@@ -108,7 +108,8 @@ class AttachmentUploader {
     final bytes = await readBytes(attachment);
     onProgress(0.05);
 
-    final useInline = attachment.isImage && bytes.length <= kInlineImageMaxBytes;
+    final useInline =
+        attachment.isImage && bytes.length <= kInlineImageMaxBytes;
 
     if (useInline) {
       onProgress(0.4);

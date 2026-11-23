@@ -8,9 +8,5 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await HiveStorage.init();
 
-  runApp(
-    const ProviderScope(
-      child: DeepSeekApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: DeepSeekApp()));
 }

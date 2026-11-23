@@ -106,10 +106,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true):
             _createNewSession,
       },
-      child: Focus(
-        autofocus: true,
-        child: shell,
-      ),
+      child: Focus(autofocus: true, child: shell),
     );
   }
 }

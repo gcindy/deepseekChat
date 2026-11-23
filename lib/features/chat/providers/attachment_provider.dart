@@ -19,10 +19,7 @@ final attachmentUploaderProvider = Provider<AttachmentUploader>((ref) {
 });
 
 class AttachmentState {
-  const AttachmentState({
-    this.items = const [],
-    this.isBusy = false,
-  });
+  const AttachmentState({this.items = const [], this.isBusy = false});
 
   final List<ChatAttachment> items;
   final bool isBusy;
@@ -40,10 +37,7 @@ class AttachmentState {
     return allReady && (hasText || hasItems);
   }
 
-  AttachmentState copyWith({
-    List<ChatAttachment>? items,
-    bool? isBusy,
-  }) {
+  AttachmentState copyWith({List<ChatAttachment>? items, bool? isBusy}) {
     return AttachmentState(
       items: items ?? this.items,
       isBusy: isBusy ?? this.isBusy,
@@ -152,10 +146,7 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
   }
 
   Future<void> _enqueueAndPrepare(ChatAttachment attachment) async {
-    state = state.copyWith(
-      items: [...state.items, attachment],
-      isBusy: true,
-    );
+    state = state.copyWith(items: [...state.items, attachment], isBusy: true);
     await prepareAttachment(attachment.id);
     state = state.copyWith(isBusy: state.anyUploading);
   }
@@ -206,10 +197,9 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
               uploadProgress: progress,
               status: progress >= 1
                   ? AttachmentUploadStatus.ready
-                  : (latest.isImage &&
-                          latest.sizeBytes <= kInlineImageMaxBytes
-                      ? AttachmentUploadStatus.preparing
-                      : AttachmentUploadStatus.uploading),
+                  : (latest.isImage && latest.sizeBytes <= kInlineImageMaxBytes
+                        ? AttachmentUploadStatus.preparing
+                        : AttachmentUploadStatus.uploading),
             ),
           );
         },
@@ -283,5 +273,5 @@ class AttachmentNotifier extends Notifier<AttachmentState> {
 
 final attachmentProvider =
     NotifierProvider<AttachmentNotifier, AttachmentState>(
-  AttachmentNotifier.new,
-);
+      AttachmentNotifier.new,
+    );
