@@ -19,6 +19,7 @@ class TtsService {
   TtsService(this._dio) {
     _player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) {
+        unawaited(_deleteCurrentFile());
         _setIdle();
       }
     });
@@ -30,6 +31,7 @@ class TtsService {
 
   CancelToken? _cancelToken;
   String? _playingMessageId;
+  File? _currentFile;
   TtsPlaybackState _state = TtsPlaybackState.idle;
   final _stateController = StreamController<TtsPlaybackSnapshot>.broadcast();
 
@@ -85,35 +87,43 @@ class TtsService {
         return;
       }
 
+      // macOS sandbox cache dir may be missing after system cleanup;
+      // recording_service already creates it — TTS must do the same.
       final dir = await getTemporaryDirectory();
+      await dir.create(recursive: true);
       tempFile = File(p.join(dir.path, 'tts_${_uuid.v4()}.wav'));
       await tempFile.writeAsBytes(bytes, flush: true);
+      if (!await tempFile.exists()) {
+        throw DeepSeekApiException('朗读音频写入失败，请重试');
+      }
 
-      await _player.setFilePath(tempFile.path);
+      await _deleteCurrentFile();
+      _currentFile = tempFile;
+      tempFile = null; // ownership transferred; cleanup via _currentFile
+
+      await _player.setFilePath(_currentFile!.path);
       _setState(TtsPlaybackState.playing, messageId);
       await _player.play();
     } on DioException catch (e) {
       if (CancelToken.isCancel(e) || e.type == DioExceptionType.cancel) {
+        await _deleteFile(tempFile);
         _setIdle();
         return;
       }
+      await _deleteFile(tempFile);
+      await _deleteCurrentFile();
       _setIdle();
       throw _mapError(e);
     } catch (e) {
+      // stop()/barge-in may delete the wav while setFilePath/play is in flight.
+      final bargedIn = _playingMessageId != messageId;
+      await _deleteFile(tempFile);
+      await _deleteCurrentFile();
       _setIdle();
+      if (bargedIn) return;
       rethrow;
     } finally {
       _cancelToken = null;
-      // Best-effort cleanup; player may still hold the file briefly.
-      if (tempFile != null) {
-        unawaited(
-          Future<void>.delayed(const Duration(seconds: 2), () async {
-            try {
-              if (await tempFile!.exists()) await tempFile.delete();
-            } catch (_) {}
-          }),
-        );
-      }
     }
   }
 
@@ -124,7 +134,21 @@ class TtsService {
     try {
       await _player.stop();
     } catch (_) {}
+    await _deleteCurrentFile();
     _setIdle();
+  }
+
+  Future<void> _deleteCurrentFile() async {
+    final file = _currentFile;
+    _currentFile = null;
+    await _deleteFile(file);
+  }
+
+  Future<void> _deleteFile(File? file) async {
+    if (file == null) return;
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 
   Future<List<int>> _synthesize({
@@ -197,6 +221,7 @@ class TtsService {
 
   Future<void> dispose() async {
     await stop();
+    await _deleteCurrentFile();
     await _player.dispose();
     await _stateController.close();
   }
