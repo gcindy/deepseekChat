@@ -41,6 +41,8 @@ class ChatMessage {
     this.readUrl = false,
     this.excludedFromContext = false,
     this.usage,
+    this.coversMessageIds = const [],
+    this.summaryExpanded = false,
   });
 
   final String id;
@@ -85,6 +87,11 @@ class ChatMessage {
   /// Token usage for this assistant turn.
   final TokenUsage? usage;
 
+  /// Ids folded into this summary node.
+  final List<String> coversMessageIds;
+
+  final bool summaryExpanded;
+
   bool get isUser => role == ChatRole.user;
   bool get isAssistant => role == ChatRole.assistant;
   bool get isSummary => coversMessageIds.isNotEmpty;
@@ -114,6 +121,8 @@ class ChatMessage {
     bool? readUrl,
     bool? excludedFromContext,
     TokenUsage? usage,
+    List<String>? coversMessageIds,
+    bool? summaryExpanded,
     bool clearError = false,
     bool clearParent = false,
     bool clearSearchActivity = false,
@@ -146,6 +155,8 @@ class ChatMessage {
       readUrl: readUrl ?? this.readUrl,
       excludedFromContext: excludedFromContext ?? this.excludedFromContext,
       usage: clearUsage ? null : (usage ?? this.usage),
+      coversMessageIds: coversMessageIds ?? this.coversMessageIds,
+      summaryExpanded: summaryExpanded ?? this.summaryExpanded,
     );
   }
 
@@ -229,6 +240,8 @@ class ChatMessage {
         'readUrl': readUrl,
         'excludedFromContext': excludedFromContext,
         if (usage != null) 'usage': usage!.toJson(),
+        if (coversMessageIds.isNotEmpty) 'coversMessageIds': coversMessageIds,
+        if (summaryExpanded) 'summaryExpanded': summaryExpanded,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -280,6 +293,10 @@ class ChatMessage {
         }
         return null;
       }(),
+      coversMessageIds: (json['coversMessageIds'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      summaryExpanded: json['summaryExpanded'] as bool? ?? false,
     );
   }
 }
