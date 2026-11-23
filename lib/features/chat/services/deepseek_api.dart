@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../models/chat_message.dart';
+import '../models/web_search.dart';
 
 /// One SSE delta from DeepSeek / OpenAI-compatible streaming.
 class ChatStreamChunk {
@@ -14,12 +15,28 @@ class ChatStreamChunk {
     this.reasoningDelta,
     this.finishReason,
     this.rawError,
+    this.searchActivity,
+    this.sources,
+    this.citations,
+    this.serverToolCalls,
   });
 
   final String? contentDelta;
   final String? reasoningDelta;
   final String? finishReason;
   final String? rawError;
+
+  /// Latest live tool activity derived from `server_tool_event`.
+  final SearchActivity? searchActivity;
+
+  /// Deduped sources from a completed tool call or final payload.
+  final List<WebSource>? sources;
+
+  /// Final `annotations` (url citations), only on finish chunk.
+  final List<UrlCitation>? citations;
+
+  /// Final `server_tool_calls` for persistence / multi-turn echo.
+  final List<Map<String, dynamic>>? serverToolCalls;
 
   bool get isDone => finishReason != null;
   bool get hasText =>
@@ -135,8 +152,9 @@ class DeepSeekApi {
 
   /// Streams assistant tokens until `[DONE]`, cancel, or error.
   ///
-  /// When any message has file / vision parts, uses [ApiConstants.modelFlash]
-  /// (DeepSeek Files / Vision requirement).
+  /// When [webSearch] is on, uses `deepseek-flash` + server tool
+  /// `deepseek_web_search` (深度思考搜索 when [deepThink] is also on).
+  /// File / vision parts also require [ApiConstants.modelFlash].
   Stream<ChatStreamChunk> streamChat({
     required String apiKey,
     required List<ChatMessage> messages,
@@ -150,7 +168,7 @@ class DeepSeekApi {
 
     final hasFiles = messages.any((m) => m.hasAttachments);
     final String model;
-    if (hasFiles) {
+    if (hasFiles || webSearch) {
       model = ApiConstants.modelFlash;
     } else if (deepThink) {
       model = ApiConstants.modelReasoner;
@@ -159,23 +177,40 @@ class DeepSeekApi {
     }
 
     final payloadMessages = <Map<String, dynamic>>[
-      if (webSearch)
-        {'role': 'system', 'content': '你可以使用最新的公开知识回答问题；若不确定时效性，请明确说明依据与局限。'},
       ...messages
           .where(
             (m) =>
                 m.role != ChatRole.system &&
                 m.status != MessageStatus.error &&
-                (m.content.trim().isNotEmpty || m.hasAttachments),
+                (m.content.trim().isNotEmpty ||
+                    m.hasAttachments ||
+                    (m.serverToolCalls != null &&
+                        m.serverToolCalls!.isNotEmpty)),
           )
           .map((m) => m.toApiJson()),
     ];
+
+    final body = <String, dynamic>{
+      'model': model,
+      'messages': payloadMessages,
+      'stream': true,
+    };
+
+    if (webSearch) {
+      // Official Chat Completions 联网工具：服务端自动搜索，客户端无需执行 tool。
+      body['tools'] = [
+        {'type': 'deepseek_web_search'},
+      ];
+      body['thinking'] = {
+        'type': deepThink ? 'enabled' : 'disabled',
+      };
+    }
 
     Response<ResponseBody> response;
     try {
       response = await _dio.post<ResponseBody>(
         ApiConstants.chatCompletionsPath,
-        data: {'model': model, 'messages': payloadMessages, 'stream': true},
+        data: body,
         options: Options(
           responseType: ResponseType.stream,
           receiveTimeout: Duration.zero,
@@ -191,13 +226,13 @@ class DeepSeekApi {
       throw _mapDioException(e);
     }
 
-    final body = response.data;
-    if (body == null) {
+    final streamBody = response.data;
+    if (streamBody == null) {
       throw DeepSeekApiException('空响应，请稍后重试');
     }
 
     final buffer = StringBuffer();
-    await for (final Uint8List bytes in body.stream) {
+    await for (final Uint8List bytes in streamBody.stream) {
       buffer.write(utf8.decode(bytes, allowMalformed: true));
 
       // SSE events are separated by blank lines; keep incomplete tail in buffer.
@@ -243,13 +278,84 @@ class DeepSeekApi {
           final content = delta['content'] as String?;
           final reasoning = delta['reasoning_content'] as String?;
 
+          SearchActivity? activity;
+          List<WebSource>? liveSources;
+
+          final eventRaw = choice['server_tool_event'];
+          if (eventRaw is Map) {
+            final event = Map<String, dynamic>.from(eventRaw);
+            final label = activityLabelFromToolEvent(event);
+            if (label != null) {
+              final inProgress = event['type']?.toString() == 'call_started';
+              activity = SearchActivity(
+                label: label,
+                queries: queriesFromToolEvent(event),
+                inProgress: inProgress,
+              );
+            }
+
+            if (event['type']?.toString() == 'call_completed') {
+              final callRaw = event['call'];
+              if (callRaw is Map) {
+                final sourcesRaw = callRaw['sources'];
+                if (sourcesRaw is List) {
+                  liveSources = [
+                    for (final item in sourcesRaw)
+                      if (item is Map)
+                        WebSource.fromJson(Map<String, dynamic>.from(item)),
+                  ];
+                }
+                final page = callRaw['page'];
+                if (page is Map) {
+                  final pageSource =
+                      WebSource.fromJson(Map<String, dynamic>.from(page));
+                  liveSources = [
+                    ...?liveSources,
+                    if (pageSource.url.isNotEmpty) pageSource,
+                  ];
+                }
+              }
+            }
+          }
+
+          List<Map<String, dynamic>>? toolCalls;
+          final rawToolCalls = delta['server_tool_calls'];
+          if (rawToolCalls is List) {
+            toolCalls = [
+              for (final item in rawToolCalls)
+                if (item is Map) Map<String, dynamic>.from(item),
+            ];
+          }
+
+          List<UrlCitation>? citations;
+          final rawAnnotations = delta['annotations'];
+          if (rawAnnotations is List) {
+            citations = [
+              for (final item in rawAnnotations)
+                if (item is Map)
+                  UrlCitation.fromAnnotation(Map<String, dynamic>.from(item)),
+            ];
+          }
+
+          final finalSources = toolCalls != null
+              ? sourcesFromServerToolCalls(toolCalls)
+              : liveSources;
+
           if ((content != null && content.isNotEmpty) ||
               (reasoning != null && reasoning.isNotEmpty) ||
-              finish != null) {
+              finish != null ||
+              activity != null ||
+              (finalSources != null && finalSources.isNotEmpty) ||
+              (citations != null && citations.isNotEmpty) ||
+              (toolCalls != null && toolCalls.isNotEmpty)) {
             yield ChatStreamChunk(
               contentDelta: content,
               reasoningDelta: reasoning,
               finishReason: finish,
+              searchActivity: activity,
+              sources: finalSources,
+              citations: citations,
+              serverToolCalls: toolCalls,
             );
           }
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../voice/widgets/tts_speak_button.dart';
 import '../models/chat_message.dart';
+import '../models/web_search.dart';
 import '../providers/chat_provider.dart';
 import 'branch_navigator.dart';
 import 'markdown_content.dart';
@@ -272,6 +273,11 @@ class _AssistantBubble extends ConsumerWidget {
     final hasReasoning =
         message.reasoningContent != null &&
         message.reasoningContent!.isNotEmpty;
+    final activity = message.searchActivity;
+    final searching = showCursor && (activity?.inProgress ?? false);
+    final statusLabel = showCursor
+        ? (activity?.label ?? 'DeepSeek 正在输入…')
+        : 'DeepSeek';
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -282,19 +288,32 @@ class _AssistantBubble extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.waves, size: 16, color: AppColors.primary),
+                Icon(
+                  searching ? Icons.travel_explore_rounded : Icons.waves,
+                  size: 16,
+                  color: searching ? AppColors.webSearch : AppColors.primary,
+                ),
                 const SizedBox(width: 6),
-                Text(
-                  showCursor ? 'DeepSeek 正在输入…' : 'DeepSeek',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                Expanded(
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: searching
+                          ? AppColors.webSearch
+                          : AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
+            if (activity != null &&
+                (showCursor || message.hasSources)) ...[
+              _SearchActivityChip(activity: activity),
+              const SizedBox(height: 10),
+            ],
             if (hasReasoning) ...[
               _ReasoningBlock(text: message.reasoningContent!),
               const SizedBox(height: 10),
@@ -309,6 +328,10 @@ class _AssistantBubble extends ConsumerWidget {
               )
             else if (!message.hasError)
               const Text('…', style: TextStyle(color: AppColors.textSecondary)),
+            if (message.hasSources) ...[
+              const SizedBox(height: 12),
+              _SourcesBlock(sources: message.sources),
+            ],
             if (message.hasError) ...[
               const SizedBox(height: 10),
               _ErrorRetryBanner(
@@ -319,7 +342,9 @@ class _AssistantBubble extends ConsumerWidget {
               ),
             ],
             if (!showCursor &&
-                (message.content.trim().isNotEmpty || branchTotal > 1) &&
+                (message.content.trim().isNotEmpty ||
+                    branchTotal > 1 ||
+                    message.hasSources) &&
                 !message.hasError) ...[
               const SizedBox(height: 6),
               _AssistantActions(
@@ -452,6 +477,220 @@ class _ActionIcon extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       onPressed: onPressed,
       icon: Icon(icon, size: 18, color: AppColors.textSecondary),
+    );
+  }
+}
+
+class _SearchActivityChip extends StatelessWidget {
+  const _SearchActivityChip({required this.activity});
+
+  final SearchActivity activity;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.webSearch.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppColors.webSearch.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            if (activity.inProgress)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.webSearch,
+                ),
+              )
+            else
+              const Icon(
+                Icons.check_circle_outline,
+                size: 16,
+                color: AppColors.webSearch,
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                activity.label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.webSearch,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SourcesBlock extends StatefulWidget {
+  const _SourcesBlock({required this.sources});
+
+  final List<WebSource> sources;
+
+  @override
+  State<_SourcesBlock> createState() => _SourcesBlockState();
+}
+
+class _SourcesBlockState extends State<_SourcesBlock> {
+  bool _expanded = true;
+
+  Future<void> _copyUrl(BuildContext context, WebSource source) async {
+    await Clipboard.setData(ClipboardData(text: source.url));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已复制链接：${source.displayTitle}'),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = widget.sources;
+    if (sources.isEmpty) return const SizedBox.shrink();
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.sidebarBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.link_rounded,
+                    size: 16,
+                    color: AppColors.webSearch,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '参考来源 · ${sources.length}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.webSearch,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Column(
+                children: [
+                  for (var i = 0; i < sources.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 4),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _copyUrl(context, sources[i]),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 20,
+                                height: 20,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.webSearch
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.webSearch,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sources[i].displayTitle,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        height: 1.35,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      sources[i].siteName?.trim().isNotEmpty ==
+                                              true
+                                          ? sources[i].siteName!
+                                          : (Uri.tryParse(sources[i].url)
+                                                  ?.host ??
+                                              sources[i].url),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.copy_outlined,
+                                size: 14,
+                                color: AppColors.textSecondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -10,6 +10,7 @@ import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import '../models/chat_attachment.dart';
 import '../models/message_tree.dart';
+import '../models/web_search.dart';
 import '../services/deepseek_api.dart';
 import '../services/session_repository.dart';
 import 'attachment_provider.dart';
@@ -634,6 +635,10 @@ class ChatNotifier extends Notifier<ChatState> {
 
     var content = '';
     var reasoning = '';
+    var sources = <WebSource>[];
+    var citations = <UrlCitation>[];
+    List<Map<String, dynamic>>? serverToolCalls;
+    SearchActivity? searchActivity;
 
     try {
       final stream = api.streamChat(
@@ -653,12 +658,36 @@ class ChatNotifier extends Notifier<ChatState> {
         if (chunk.reasoningDelta != null) {
           reasoning += chunk.reasoningDelta!;
         }
+        if (chunk.searchActivity != null) {
+          searchActivity = chunk.searchActivity;
+        }
+        if (chunk.sources != null && chunk.sources!.isNotEmpty) {
+          final seen = {for (final s in sources) s.url};
+          for (final s in chunk.sources!) {
+            if (s.url.isEmpty || !seen.add(s.url)) continue;
+            sources.add(s);
+          }
+        }
+        if (chunk.citations != null) {
+          citations = chunk.citations!;
+        }
+        if (chunk.serverToolCalls != null) {
+          serverToolCalls = chunk.serverToolCalls;
+          final fromCalls = sourcesFromServerToolCalls(serverToolCalls);
+          if (fromCalls.isNotEmpty) {
+            sources = fromCalls;
+          }
+        }
 
         _patchAssistant(
           sessionId: sessionId,
           assistantId: assistantId,
           content: content,
           reasoning: reasoning.isEmpty ? null : reasoning,
+          sources: sources,
+          citations: citations,
+          serverToolCalls: serverToolCalls,
+          searchActivity: searchActivity,
           status: MessageStatus.streaming,
         );
       }
@@ -669,6 +698,10 @@ class ChatNotifier extends Notifier<ChatState> {
           assistantId: assistantId,
           content: content,
           reasoning: reasoning.isEmpty ? null : reasoning,
+          sources: sources,
+          citations: citations,
+          serverToolCalls: serverToolCalls,
+          searchActivity: searchActivity?.copyWith(inProgress: false),
           status: MessageStatus.completed,
           persistImmediate: true,
         );
@@ -687,6 +720,10 @@ class ChatNotifier extends Notifier<ChatState> {
         assistantId: assistantId,
         content: content,
         reasoning: reasoning,
+        sources: sources,
+        citations: citations,
+        serverToolCalls: serverToolCalls,
+        searchActivity: searchActivity,
         message: '网络连接失败，请检查网络后重试',
       );
     } on DeepSeekApiException catch (e) {
@@ -695,6 +732,10 @@ class ChatNotifier extends Notifier<ChatState> {
         assistantId: assistantId,
         content: content,
         reasoning: reasoning,
+        sources: sources,
+        citations: citations,
+        serverToolCalls: serverToolCalls,
+        searchActivity: searchActivity,
         message: e.message,
       );
     } catch (e) {
@@ -703,6 +744,10 @@ class ChatNotifier extends Notifier<ChatState> {
         assistantId: assistantId,
         content: content,
         reasoning: reasoning,
+        sources: sources,
+        citations: citations,
+        serverToolCalls: serverToolCalls,
+        searchActivity: searchActivity,
         message: '发生未知错误：$e',
       );
     } finally {
@@ -720,12 +765,20 @@ class ChatNotifier extends Notifier<ChatState> {
     required String content,
     required String reasoning,
     required String message,
+    List<WebSource> sources = const [],
+    List<UrlCitation> citations = const [],
+    List<Map<String, dynamic>>? serverToolCalls,
+    SearchActivity? searchActivity,
   }) {
     _patchAssistant(
       sessionId: sessionId,
       assistantId: assistantId,
       content: content,
       reasoning: reasoning.isEmpty ? null : reasoning,
+      sources: sources,
+      citations: citations,
+      serverToolCalls: serverToolCalls,
+      searchActivity: searchActivity?.copyWith(inProgress: false),
       status: MessageStatus.error,
       errorMessage: message,
       persistImmediate: true,
@@ -740,6 +793,10 @@ class ChatNotifier extends Notifier<ChatState> {
     String? reasoning,
     required MessageStatus status,
     String? errorMessage,
+    List<WebSource>? sources,
+    List<UrlCitation>? citations,
+    List<Map<String, dynamic>>? serverToolCalls,
+    SearchActivity? searchActivity,
     bool persistImmediate = false,
   }) {
     final sessions = state.sessions.map((session) {
@@ -749,6 +806,10 @@ class ChatNotifier extends Notifier<ChatState> {
         return m.copyWith(
           content: content,
           reasoningContent: reasoning,
+          sources: sources,
+          citations: citations,
+          serverToolCalls: serverToolCalls,
+          searchActivity: searchActivity,
           status: status,
           errorMessage: errorMessage,
           clearError: errorMessage == null && status != MessageStatus.error,
