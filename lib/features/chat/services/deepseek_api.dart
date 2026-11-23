@@ -152,14 +152,16 @@ class DeepSeekApi {
 
   /// Streams assistant tokens until `[DONE]`, cancel, or error.
   ///
-  /// When [webSearch] is on, uses `deepseek-flash` + server tool
-  /// `deepseek_web_search` (深度思考搜索 when [deepThink] is also on).
-  /// File / vision parts also require [ApiConstants.modelFlash].
+  /// When [webSearch] / [readUrl] is on, uses `deepseek-flash` + server tools
+  /// (`deepseek_web_search` / `deepseek_read_url`). With [webSearch] +
+  /// [deepThink], the model runs 深度思考搜索. File / vision parts also
+  /// require [ApiConstants.modelFlash].
   Stream<ChatStreamChunk> streamChat({
     required String apiKey,
     required List<ChatMessage> messages,
     required bool deepThink,
     bool webSearch = false,
+    bool readUrl = false,
     CancelToken? cancelToken,
   }) async* {
     if (apiKey.trim().isEmpty) {
@@ -167,8 +169,9 @@ class DeepSeekApi {
     }
 
     final hasFiles = messages.any((m) => m.hasAttachments);
+    final useWebTools = webSearch || readUrl;
     final String model;
-    if (hasFiles || webSearch) {
+    if (hasFiles || useWebTools) {
       model = ApiConstants.modelFlash;
     } else if (deepThink) {
       model = ApiConstants.modelReasoner;
@@ -196,11 +199,13 @@ class DeepSeekApi {
       'stream': true,
     };
 
-    if (webSearch) {
-      // Official Chat Completions 联网工具：服务端自动搜索，客户端无需执行 tool。
-      body['tools'] = [
-        {'type': 'deepseek_web_search'},
+    if (useWebTools) {
+      // Official Chat Completions 联网工具：服务端自动搜索 / 阅读链接，客户端无需执行 tool。
+      final tools = <Map<String, String>>[
+        if (webSearch) {'type': 'deepseek_web_search'},
+        if (readUrl) {'type': 'deepseek_read_url'},
       ];
+      body['tools'] = tools;
       body['thinking'] = {
         'type': deepThink ? 'enabled' : 'disabled',
       };

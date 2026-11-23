@@ -5,11 +5,16 @@ class ComposerState {
     this.text = '',
     this.deepThinkEnabled = false,
     this.webSearchEnabled = false,
+    this.readUrlEnabled = false,
   });
 
   final String text;
   final bool deepThinkEnabled;
   final bool webSearchEnabled;
+
+  /// When on, declares `deepseek_read_url` so the model can fetch URLs
+  /// in the latest user message.
+  final bool readUrlEnabled;
 
   bool get hasText => text.trim().isNotEmpty;
 
@@ -20,11 +25,13 @@ class ComposerState {
     String? text,
     bool? deepThinkEnabled,
     bool? webSearchEnabled,
+    bool? readUrlEnabled,
   }) {
     return ComposerState(
       text: text ?? this.text,
       deepThinkEnabled: deepThinkEnabled ?? this.deepThinkEnabled,
       webSearchEnabled: webSearchEnabled ?? this.webSearchEnabled,
+      readUrlEnabled: readUrlEnabled ?? this.readUrlEnabled,
     );
   }
 }
@@ -43,6 +50,10 @@ class ComposerNotifier extends Notifier<ComposerState> {
 
   void toggleWebSearch() {
     state = state.copyWith(webSearchEnabled: !state.webSearchEnabled);
+  }
+
+  void toggleReadUrl() {
+    state = state.copyWith(readUrlEnabled: !state.readUrlEnabled);
   }
 
   void clear() {

@@ -79,6 +79,7 @@ class ChatNotifier extends Notifier<ChatState> {
   CancelToken? _cancelToken;
   bool _deepThinkForCurrent = false;
   bool _webSearchForCurrent = false;
+  bool _readUrlForCurrent = false;
   Timer? _persistTimer;
 
   @override
@@ -297,6 +298,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final composer = ref.read(composerProvider);
     _deepThinkForCurrent = composer.deepThinkEnabled;
     _webSearchForCurrent = composer.webSearchEnabled;
+    _readUrlForCurrent = composer.readUrlEnabled;
 
     final attachments = ref
         .read(attachmentProvider.notifier)
@@ -361,6 +363,7 @@ class ChatNotifier extends Notifier<ChatState> {
       history: history,
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
   }
 
@@ -428,6 +431,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final composer = ref.read(composerProvider);
     _deepThinkForCurrent = composer.deepThinkEnabled;
     _webSearchForCurrent = composer.webSearchEnabled;
+    _readUrlForCurrent = composer.readUrlEnabled;
 
     final assistantId = _uuid.v4();
     final assistantMessage = ChatMessage(
@@ -466,6 +470,7 @@ class ChatNotifier extends Notifier<ChatState> {
       history: history,
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
   }
 
@@ -483,6 +488,7 @@ class ChatNotifier extends Notifier<ChatState> {
     final composer = ref.read(composerProvider);
     _deepThinkForCurrent = composer.deepThinkEnabled;
     _webSearchForCurrent = composer.webSearchEnabled;
+    _readUrlForCurrent = composer.readUrlEnabled;
 
     final now = DateTime.now();
     final userId = _uuid.v4();
@@ -524,6 +530,7 @@ class ChatNotifier extends Notifier<ChatState> {
       history: history,
       deepThink: _deepThinkForCurrent,
       webSearch: _webSearchForCurrent,
+      readUrl: _readUrlForCurrent,
     );
   }
 
@@ -628,6 +635,7 @@ class ChatNotifier extends Notifier<ChatState> {
     required List<ChatMessage> history,
     required bool deepThink,
     required bool webSearch,
+    required bool readUrl,
   }) async {
     final api = ref.read(deepSeekApiProvider);
     final apiKey = ref.read(settingsProvider).resolvedApiKey;
@@ -646,6 +654,7 @@ class ChatNotifier extends Notifier<ChatState> {
         messages: history,
         deepThink: deepThink,
         webSearch: webSearch,
+        readUrl: readUrl,
         cancelToken: _cancelToken,
       );
 

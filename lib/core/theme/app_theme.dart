@@ -5,6 +5,7 @@ abstract final class AppColors {
   static const Color primary = Color(0xFF4D6BFE);
   static const Color deepThink = Color(0xFF4D6BFE);
   static const Color webSearch = Color(0xFF00A86B);
+  static const Color readUrl = Color(0xFF0D9488);
   static const Color background = Color(0xFFFFFFFF);
   static const Color sidebarBg = Color(0xFFF7F8FA);
   static const Color surface = Color(0xFFFFFFFF);
