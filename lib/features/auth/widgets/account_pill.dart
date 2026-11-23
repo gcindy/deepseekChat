@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../chat/providers/balance_provider.dart';
 import '../../chat/screens/settings_screen.dart';
 import '../models/bound_user.dart';
 import '../providers/auth_provider.dart';
@@ -102,12 +103,20 @@ class AccountPill extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider);
+    final apiBalance = ref.watch(balanceProvider).asData?.value?.primary;
+    final status = _accountStatus(
+      user: user,
+      apiBalance: apiBalance?.totalBalance,
+      apiCurrency: apiBalance?.currency,
+    );
 
     if (collapsed) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Tooltip(
-          message: user == null ? '登录 DeepSeek 账户' : _tooltipFor(user),
+          message: user == null
+              ? '登录 DeepSeek 账户'
+              : _tooltipFor(user, status),
           child: InkWell(
             onTap: () =>
                 user == null ? _openLogin(context) : _openSettings(context),
@@ -202,9 +211,9 @@ class AccountPill extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (user.isMember) ...[
+                    if (status.badge != null) ...[
                       const SizedBox(width: 6),
-                      const _MemberBadge(),
+                      status.badge!,
                     ],
                   ],
                 ),
@@ -237,9 +246,64 @@ class AccountPill extends ConsumerWidget {
   }
 }
 
-String _tooltipFor(BoundUser user) {
+class _AccountStatus {
+  const _AccountStatus({this.badge, this.tooltipExtra});
+
+  final Widget? badge;
+  final String? tooltipExtra;
+}
+
+/// DeepSeek has no official VIP. Prefer API 余额 chip (same as Settings);
+/// keep gold「会员」only when platform explicitly marks the account.
+_AccountStatus _accountStatus({
+  required BoundUser? user,
+  String? apiBalance,
+  String? apiCurrency,
+}) {
+  if (user == null) return const _AccountStatus();
+  if (user.isMember) {
+    return const _AccountStatus(
+      badge: _MemberBadge(),
+      tooltipExtra: '会员',
+    );
+  }
+
+  final fromApi = _formatMoney(apiBalance);
+  if (fromApi != null) {
+    final currency = apiCurrency ?? 'CNY';
+    final symbol = currency.toUpperCase() == 'USD' ? '\$' : '¥';
+    return _AccountStatus(
+      badge: _BalanceBadge(balance: fromApi, currency: currency),
+      tooltipExtra: '余额 $symbol$fromApi',
+    );
+  }
+
+  final fromPlatform = _formatMoney(user.balance);
+  if (fromPlatform != null) {
+    final currency = user.balanceCurrency ?? 'CNY';
+    final symbol = currency.toUpperCase() == 'USD' ? '\$' : '¥';
+    return _AccountStatus(
+      badge: _BalanceBadge(balance: fromPlatform, currency: currency),
+      tooltipExtra: '余额 $symbol$fromPlatform',
+    );
+  }
+  return const _AccountStatus();
+}
+
+String? _formatMoney(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final parsed = num.tryParse(raw.trim());
+  if (parsed == null) return raw.trim();
+  if (parsed == 0) return '0';
+  var text = parsed.toStringAsFixed(2);
+  text = text.replaceFirst(RegExp(r'0+$'), '');
+  text = text.replaceFirst(RegExp(r'\.$'), '');
+  return text;
+}
+
+String _tooltipFor(BoundUser user, _AccountStatus status) {
   final parts = <String>[user.displayName];
-  if (user.isMember) parts.add('会员');
+  if (status.tooltipExtra != null) parts.add(status.tooltipExtra!);
   return parts.join(' · ');
 }
 
@@ -262,6 +326,34 @@ class _MemberBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w700,
           color: Color(0xFF4A3200),
+          height: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
+class _BalanceBadge extends StatelessWidget {
+  const _BalanceBadge({required this.balance, required this.currency});
+
+  final String balance;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final symbol = currency.toUpperCase() == 'USD' ? '\$' : '¥';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F1FF),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        '$symbol$balance',
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primary,
           height: 1.1,
         ),
       ),
