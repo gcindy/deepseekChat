@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/github.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:highlight/highlight.dart' show Node, highlight;
 import 'package:markdown/markdown.dart' as md;
 
 import '../../../core/theme/app_theme.dart';
@@ -222,49 +222,116 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
 
     final code = element.textContent;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: ColoredBox(
-        color: const Color(0xFFF6F8FA),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-              color: const Color(0xFFEEF1F4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      language,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
+    // Isolate from parent Markdown selection so each fence can be selected
+    // on its own; keep the header copy button for one-tap full-block copy.
+    return SelectionContainer.disabled(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: ColoredBox(
+          color: const Color(0xFFF6F8FA),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                color: const Color(0xFFEEF1F4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        language,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  _BlockCopyButton(text: code, tooltip: '复制代码'),
-                ],
-              ),
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(12),
-              child: HighlightView(
-                code,
-                language: language,
-                theme: githubTheme,
-                textStyle: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 13,
-                  height: 1.45,
+                    _BlockCopyButton(text: code, tooltip: '复制代码'),
+                  ],
                 ),
               ),
-            ),
-          ],
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(12),
+                child: _SelectableHighlight(
+                  code: code,
+                  language: language,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Syntax-highlighted code that supports drag-to-select / copy.
+class _SelectableHighlight extends StatelessWidget {
+  const _SelectableHighlight({
+    required this.code,
+    required this.language,
+  });
+
+  final String code;
+  final String language;
+
+  static const _rootKey = 'root';
+  static const _textStyle = TextStyle(
+    fontFamily: 'monospace',
+    fontSize: 13,
+    height: 1.45,
+  );
+
+  static List<TextSpan> _convert(
+    List<Node> nodes,
+    Map<String, TextStyle> theme,
+  ) {
+    final spans = <TextSpan>[];
+    var current = spans;
+    final stack = <List<TextSpan>>[];
+
+    void traverse(Node node) {
+      if (node.value != null) {
+        current.add(
+          node.className == null
+              ? TextSpan(text: node.value)
+              : TextSpan(text: node.value, style: theme[node.className!]),
+        );
+        return;
+      }
+      if (node.children == null) return;
+      final nested = <TextSpan>[];
+      current.add(TextSpan(children: nested, style: theme[node.className!]));
+      stack.add(current);
+      current = nested;
+      for (final child in node.children!) {
+        traverse(child);
+      }
+      current = stack.isEmpty ? spans : stack.removeLast();
+    }
+
+    for (final node in nodes) {
+      traverse(node);
+    }
+    return spans;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = githubTheme;
+    final nodes = highlight.parse(code, language: language).nodes ?? const [];
+    final base = _textStyle.copyWith(
+      color: theme[_rootKey]?.color ?? const Color(0xff000000),
+    );
+
+    return SelectableText.rich(
+      TextSpan(
+        style: base,
+        children: _convert(nodes, theme),
+      ),
+      style: base,
     );
   }
 }
