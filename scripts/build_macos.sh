@@ -13,6 +13,13 @@
 #   OUTPUT_DIR=                    自定义输出目录（默认 dist/macos）
 #   FORCE_MIME_GUESS_CRATES_IO=1   不走 GitHub：mime_guess 改用 crates.io（预编译会失效，本地编 Rust）
 #   SKIP_PRECOMPILED_PREFETCH=1    跳过预编译二进制预拉（仅当你已有本地缓存时）
+#   WIPE=1                         打包后强制清空本机全部本地数据
+#   KEEP_DATA=1                    打包后完全不动本机本地数据
+#   CLEAR_SESSIONS=1               更新打包时只清会话，仍保留登录 / API Key
+#
+# 本机数据策略（打包成功后）：
+#   - 每台机器第一次打包：清空全部本地数据（无登录 / 无 API Key / 无会话）
+#   - 之后更新覆盖打包：保留登录信息与 DeepSeek API Key（默认不动本地数据）
 
 set -euo pipefail
 
@@ -20,6 +27,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="DeepSeekChat"
 DEFAULT_OUTPUT_DIR="${ROOT_DIR}/dist/macos"
 PRECOMPILED_CACHE_ROOT="${HOME}/.cache/deepseekclient/cargokit-precompiled"
+
+# shellcheck source=lib/macos_app_data.sh
+source "${ROOT_DIR}/scripts/lib/macos_app_data.sh"
 
 die() {
   echo "error: $*" >&2
@@ -516,6 +526,9 @@ main() {
   if [[ "$APP_ONLY" -eq 0 ]]; then
     echo "    .dmg: ${out_dmg}"
   fi
+
+  echo ""
+  apply_macos_pack_data_policy
 
   if [[ "$OPEN_OUT" -eq 1 ]]; then
     open "$OUTPUT_DIR"

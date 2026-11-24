@@ -23,11 +23,15 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_ID="com.deepseek.deepseek_tool"
+# 正式 Bundle ID；历史 ID 在 scripts/lib/macos_app_data.sh 的 LEGACY_APP_IDS
+APP_ID="com.deepseek.deepseekTool"
 APP_NAME="DeepSeekChat"
 BINARY_NAME="deepseek_tool"
-# iOS 仍为 com.notes.team；macOS 为 com.deepseek.deepseekTool
-LEGACY_APP_IDS=("com.example.app" "com.notes.team" "com.deepseek.deepseekTool")
+# iOS 仍可能为 com.notes.team
+LEGACY_APP_IDS=("com.deepseek.deepseek_tool" "com.example.app" "com.notes.team")
+
+# shellcheck source=lib/macos_app_data.sh
+source "${ROOT_DIR}/scripts/lib/macos_app_data.sh"
 
 die() {
   echo "error: $*" >&2
@@ -36,17 +40,6 @@ die() {
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "找不到命令：$1（请先安装并加入 PATH）"
-}
-
-rm_if_exists() {
-  local path="$1"
-  if [[ -e "$path" ]]; then
-    if rm -rf "$path" 2>/dev/null; then
-      echo "已清除: $path"
-    else
-      echo "warn: 无法清除: $path" >&2
-    fi
-  fi
 }
 
 # 默认保留本地数据（登录态 / API Key）。仅 WIPE=1 时清除。
@@ -141,97 +134,6 @@ maybe_pub_get() {
 run_flutter() {
   # shellcheck disable=SC2086
   flutter run "$@" ${EXTRA_ARGS:-} ${FLUTTER_ARGS[@]+"${FLUTTER_ARGS[@]}"}
-}
-
-# ── macOS wipe / stop ─────────────────────────────────────────────────────────
-
-find_sandbox_containers_for_id() {
-  local bundle_id="$1"
-  local containers_root="${HOME}/Library/Containers"
-
-  [[ -d "$containers_root" ]] || return 0
-
-  if [[ -d "${containers_root}/${bundle_id}/Data" ]]; then
-    echo "${containers_root}/${bundle_id}"
-  fi
-
-  local dir
-  for dir in "${containers_root}"/*; do
-    [[ -d "$dir" ]] || continue
-    [[ "$(basename "$dir")" == "$bundle_id" ]] && continue
-    if [[ -f "${dir}/Data/Library/Preferences/${bundle_id}.plist" ]] ||
-      [[ -d "${dir}/Data/Library/Application Support/${bundle_id}" ]]; then
-      echo "$dir"
-    fi
-  done
-}
-
-wipe_sandbox_data_dir() {
-  local data="$1"
-  [[ -d "$data" ]] || return 0
-
-  rm_if_exists "${data}/Library/Preferences"
-  rm_if_exists "${data}/Library/Application Support"
-  rm_if_exists "${data}/Library/Caches"
-  rm_if_exists "${data}/Library/HTTPStorages"
-  rm_if_exists "${data}/Library/Cookies"
-  rm_if_exists "${data}/Library/Saved Application State"
-  rm_if_exists "${data}/Documents"
-  rm_if_exists "${data}/Downloads"
-  rm_if_exists "${data}/tmp"
-  mkdir -p "${data}/tmp"
-}
-
-wipe_prefs_domain() {
-  local bundle_id="$1"
-  if defaults read "$bundle_id" >/dev/null 2>&1; then
-    if defaults delete "$bundle_id" 2>/dev/null; then
-      echo "已清除 defaults: $bundle_id"
-    else
-      echo "warn: defaults delete 失败: $bundle_id" >&2
-    fi
-  fi
-  rm_if_exists "${HOME}/Library/Preferences/${bundle_id}.plist"
-}
-
-wipe_macos_bundle_id_data() {
-  local bundle_id="$1"
-  local container
-
-  while IFS= read -r container; do
-    [[ -n "$container" ]] || continue
-    echo "--> 沙盒容器: $container"
-    wipe_sandbox_data_dir "${container}/Data"
-  done < <(find_sandbox_containers_for_id "$bundle_id")
-
-  wipe_prefs_domain "$bundle_id"
-  rm_if_exists "${HOME}/Library/Application Support/${bundle_id}"
-  rm_if_exists "${HOME}/Library/Caches/${bundle_id}"
-  rm_if_exists "${HOME}/Library/Saved Application State/${bundle_id}.savedState"
-}
-
-wipe_macos_app_data() {
-  echo "==> 清除 DeepSeekChat 本地数据（macOS）…"
-  wipe_macos_bundle_id_data "$APP_ID"
-  local legacy
-  for legacy in "${LEGACY_APP_IDS[@]}"; do
-    wipe_macos_bundle_id_data "$legacy"
-  done
-  rm_if_exists "${HOME}/Downloads/${APP_NAME}"
-  rm_if_exists "${HOME}/Documents/${APP_NAME}"
-  rm_if_exists "${HOME}/Documents/deepseek_partial"
-  local tmp="${TMPDIR:-/tmp}"
-  rm_if_exists "${tmp}/${APP_NAME}"
-  rm_if_exists "${tmp}/deepseek_partial"
-  echo "==> 本地数据已清除"
-}
-
-stop_macos_app() {
-  if pgrep -xq "${APP_NAME}" 2>/dev/null; then
-    echo "==> 关闭正在运行的 ${APP_NAME}…"
-    pkill -x "${APP_NAME}" || true
-    sleep 2
-  fi
 }
 
 # ── Linux wipe / stop ─────────────────────────────────────────────────────────
