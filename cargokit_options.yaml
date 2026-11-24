@@ -1,0 +1,8 @@
+# Prefer prebuilt native libs for super_native_extensions / super_clipboard.
+# Without this, having rustup installed forces a local Cargo build that pulls
+# GitHub git deps (mime_guess) and often times out on unstable networks.
+#
+# scripts/build_macos.sh curl-prefetches these GitHub Release artifacts into
+# ~/.cache/deepseekclient/cargokit-precompiled/ so Cargokit's Dart HTTP download
+# (which often hits Operation timed out) is skipped.
+use_precompiled_binaries: true

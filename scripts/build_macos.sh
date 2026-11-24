@@ -9,14 +9,17 @@
 #   SKIP_PUB_GET=1 ./scripts/build_macos.sh
 #
 # Env:
-#   SKIP_PUB_GET=1       跳过 flutter pub get
-#   OUTPUT_DIR=          自定义输出目录（默认 dist/macos）
+#   SKIP_PUB_GET=1                 跳过 flutter pub get
+#   OUTPUT_DIR=                    自定义输出目录（默认 dist/macos）
+#   FORCE_MIME_GUESS_CRATES_IO=1   不走 GitHub：mime_guess 改用 crates.io（预编译会失效，本地编 Rust）
+#   SKIP_PRECOMPILED_PREFETCH=1    跳过预编译二进制预拉（仅当你已有本地缓存时）
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="DeepSeekChat"
 DEFAULT_OUTPUT_DIR="${ROOT_DIR}/dist/macos"
+PRECOMPILED_CACHE_ROOT="${HOME}/.cache/deepseekclient/cargokit-precompiled"
 
 die() {
   echo "error: $*" >&2
@@ -57,34 +60,326 @@ require_flutter() {
 }
 
 # super_clipboard → super_native_extensions 会用 Cargo 拉 GitHub 依赖。
-# 若全局配置了 url.git@github.com:.insteadOf https://github.com/，
-# Cargo 内置 SSH 客户端常鉴权失败。构建期间强制走 git CLI + 纯 HTTPS。
-prepare_rust_git_fetch() {
-  echo "==> 配置 Cargo Git 拉取（HTTPS + git CLI）…"
-  export CARGO_NET_GIT_FETCH_WITH_CLI=true
+# macOS 打包优先走 cargokit 预编译二进制（见仓库根 cargokit_options.yaml），
+# 避免每次构建都 clone knopp/mime_guess（国内常 Empty reply / 极慢）。
+#
+# 注意：预编译二进制本身也在 GitHub Releases。Cargokit 用 Dart http 下载时
+# 常 Operation timed out（大文件 + 代理）；本脚本用 curl 预拉并写入缓存，
+# 让构建阶段跳过 Dart 下载。
+#
+# 源码回退时：mime_guess 只用于 linux/windows，把 git patch 改成 crates.io，
+# 不依赖 GitHub（可用 rsproxy 等镜像）。
+MIME_GUESS_GIT_URL="https://github.com/knopp/mime_guess.git"
+MIME_GUESS_GIT_REV="8c9abd38a5845db2d8a91a02fee16b226c364874"
+MIME_GUESS_CARGO_DB_NAME="mime_guess-1f9d469bd0f4ac58"
+PRECOMPILED_URL_PREFIX="https://github.com/superlistapp/super_native_extensions/releases/download/precompiled_"
+PRECOMPILED_LIB_NAME="libsuper_native_extensions.a"
+PRECOMPILED_TARGETS=(
+  "aarch64-apple-darwin"
+  "x86_64-apple-darwin"
+)
 
-  # 不改用户 ~/.gitconfig：用空的进程级 global，绕开 insteadOf HTTPS→SSH
+uses_precompiled_binaries() {
+  local opts="${ROOT_DIR}/cargokit_options.yaml"
+  [[ -f "$opts" ]] || return 1
+  grep -Eq '^[[:space:]]*use_precompiled_binaries:[[:space:]]*true[[:space:]]*$' "$opts"
+}
+
+find_sne_rust_dir() {
+  local cargo_toml
+  cargo_toml="$(find "${HOME}/.pub-cache" -path '*/super_native_extensions-*/rust/Cargo.toml' 2>/dev/null | head -n1 || true)"
+  if [[ -n "$cargo_toml" && -f "$cargo_toml" ]]; then
+    dirname "$cargo_toml"
+  fi
+}
+
+# 与 cargokit CrateHash 一致：对 src/**/*.rs + Cargo.toml/lock + build.rs + cargokit.yaml 按行哈希，取前 128bit hex。
+compute_crate_hash() {
+  local manifest_dir="$1"
+  python3 - "$manifest_dir" <<'PY'
+import hashlib, sys
+from pathlib import Path
+manifest = Path(sys.argv[1])
+files = []
+src = manifest / "src"
+if src.is_dir():
+    files.extend(sorted(p for p in src.rglob("*") if p.is_file()))
+for name in ("Cargo.toml", "Cargo.lock", "build.rs", "cargokit.yaml"):
+    p = manifest / name
+    if p.exists():
+        files.append(p)
+h = hashlib.sha256()
+for f in files:
+    text = f.read_text(encoding="utf-8", errors="replace")
+    for line in text.splitlines():
+        h.update(line.encode("utf-8"))
+print(h.hexdigest()[:32])
+PY
+}
+
+precompiled_cache_complete() {
+  local cache_dir="$1"
+  local t
+  [[ -d "$cache_dir" ]] || return 1
+  for t in "${PRECOMPILED_TARGETS[@]}"; do
+    [[ -f "${cache_dir}/${t}_${PRECOMPILED_LIB_NAME}" ]] || return 1
+  done
+  return 0
+}
+
+download_precompiled_binaries() {
+  local crate_hash="$1"
+  local cache_dir="${PRECOMPILED_CACHE_ROOT}/${crate_hash}"
+  local base="${PRECOMPILED_URL_PREFIX}${crate_hash}"
+  local t file url tmp
+  mkdir -p "$cache_dir"
+  need_cmd curl
+  for t in "${PRECOMPILED_TARGETS[@]}"; do
+    file="${t}_${PRECOMPILED_LIB_NAME}"
+    if [[ -f "${cache_dir}/${file}" ]]; then
+      echo "    已缓存: ${file}"
+      continue
+    fi
+    url="${base}/${file}"
+    tmp="${cache_dir}/${file}.partial"
+    echo "    下载: ${file}"
+    if ! curl -fL --retry 5 --retry-delay 2 --connect-timeout 20 --max-time 300 \
+      -o "$tmp" "$url"; then
+      rm -f "$tmp"
+      return 1
+    fi
+    mv "$tmp" "${cache_dir}/${file}"
+  done
+  precompiled_cache_complete "$cache_dir"
+}
+
+seed_precompiled_into_xcode_temp() {
+  local crate_hash="$1"
+  local cache_dir="${PRECOMPILED_CACHE_ROOT}/${crate_hash}"
+  local dest
+  precompiled_cache_complete "$cache_dir" || return 1
+  for dest in \
+    "${ROOT_DIR}/build/macos/Build/Intermediates.noindex/Pods.build/Release/super_native_extensions.build/precompiled/${crate_hash}" \
+    "${ROOT_DIR}/build/macos/Build/Intermediates.noindex/Pods.build/Debug/super_native_extensions.build/precompiled/${crate_hash}"
+  do
+    mkdir -p "$dest"
+    cp -f "${cache_dir}/"*_libsuper_native_extensions.a "$dest/" 2>/dev/null || true
+  done
+}
+
+# Xcode 脚本阶段可能清掉 TARGET_TEMP_DIR；在 build_pod.sh 里再种一次缓存。
+install_build_pod_seed_hook() {
+  local crate_hash="$1"
+  local cache_dir="${PRECOMPILED_CACHE_ROOT}/${crate_hash}"
+  local build_pod
+  build_pod="$(find "${HOME}/.pub-cache" -path '*/super_native_extensions-*/cargokit/build_pod.sh' 2>/dev/null | head -n1 || true)"
+  [[ -n "$build_pod" && -f "$build_pod" ]] || return 0
+  python3 - "$build_pod" "$crate_hash" "$cache_dir" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+crate_hash = sys.argv[2]
+cache_dir = sys.argv[3]
+text = path.read_text()
+lines = text.splitlines(keepends=True)
+out, skip = [], False
+for line in lines:
+    if "# deepseekclient-precompiled-seed:" in line:
+        skip = True
+        continue
+    if skip:
+        if line.strip() == "fi":
+            skip = False
+        continue
+    out.append(line)
+text = "".join(out)
+needle = 'sh "$BASEDIR/run_build_tool.sh" build-pod "$@"'
+if needle not in text:
+    sys.exit(0)
+hook = (
+    f'# deepseekclient-precompiled-seed:{crate_hash}\n'
+    f'DEEPSEEK_CARGOKIT_PRECOMPILED_CACHE="{cache_dir}"\n'
+    'if [ -d "$DEEPSEEK_CARGOKIT_PRECOMPILED_CACHE" ]; then\n'
+    f'  _ds_dest="$CARGOKIT_TARGET_TEMP_DIR/precompiled/{crate_hash}"\n'
+    '  mkdir -p "$_ds_dest"\n'
+    '  cp -f "$DEEPSEEK_CARGOKIT_PRECOMPILED_CACHE"/*.a "$_ds_dest/" 2>/dev/null || true\n'
+    'fi\n'
+    + needle
+)
+path.write_text(text.replace(needle, hook, 1))
+PY
+  echo "    已注入 build_pod.sh 预编译缓存 hook"
+}
+
+_RESTORE_CARGOKIT_OPTIONS=0
+
+restore_build_side_effects() {
+  if [[ "${_RESTORE_CARGOKIT_OPTIONS}" == "1" && -f "${ROOT_DIR}/cargokit_options.yaml.deepseekbak" ]]; then
+    mv -f "${ROOT_DIR}/cargokit_options.yaml.deepseekbak" "${ROOT_DIR}/cargokit_options.yaml"
+    _RESTORE_CARGOKIT_OPTIONS=0
+  fi
+  if [[ -n "${GIT_CONFIG_GLOBAL:-}" && -f "${GIT_CONFIG_GLOBAL}" ]]; then
+    rm -f "${GIT_CONFIG_GLOBAL}"
+  fi
+}
+
+enable_local_rust_fallback() {
+  echo "    回退：关闭预编译，mime_guess → crates.io（本地编 Rust）"
+  if [[ -f "${ROOT_DIR}/cargokit_options.yaml" ]]; then
+    if [[ ! -f "${ROOT_DIR}/cargokit_options.yaml.deepseekbak" ]]; then
+      cp "${ROOT_DIR}/cargokit_options.yaml" "${ROOT_DIR}/cargokit_options.yaml.deepseekbak"
+    fi
+    cat >"${ROOT_DIR}/cargokit_options.yaml" <<'EOF'
+# Temporary local-build fallback (restored after script exits).
+use_precompiled_binaries: false
+EOF
+    _RESTORE_CARGOKIT_OPTIONS=1
+  fi
+  bypass_mime_guess_github_patch || true
+}
+
+prepare_precompiled_or_fallback() {
+  if [[ "${FORCE_MIME_GUESS_CRATES_IO:-0}" == "1" ]]; then
+    enable_local_rust_fallback
+    return 0
+  fi
+  if ! uses_precompiled_binaries; then
+    return 0
+  fi
+  if [[ "${SKIP_PRECOMPILED_PREFETCH:-0}" == "1" ]]; then
+    echo "    SKIP_PRECOMPILED_PREFETCH=1，跳过预拉"
+    return 0
+  fi
+
+  local rust_dir crate_hash
+  rust_dir="$(find_sne_rust_dir)"
+  if [[ -z "$rust_dir" || ! -d "$rust_dir" ]]; then
+    echo "    未找到 super_native_extensions rust 目录，稍后 pub get 再试"
+    return 0
+  fi
+  crate_hash="$(compute_crate_hash "$rust_dir")"
+  if [[ ! "$crate_hash" =~ ^[0-9a-f]{32}$ ]]; then
+    echo "    无法计算 crate hash，改走本地 Rust 编译"
+    enable_local_rust_fallback
+    return 0
+  fi
+  echo "    crate hash: ${crate_hash}"
+
+  if precompiled_cache_complete "${PRECOMPILED_CACHE_ROOT}/${crate_hash}"; then
+    echo "    预编译缓存命中 → ${PRECOMPILED_CACHE_ROOT}/${crate_hash}"
+  else
+    echo "    用 curl 预拉 GitHub Releases 预编译库（避开 Dart http 超时）…"
+    if ! download_precompiled_binaries "$crate_hash"; then
+      echo "    预拉失败，改走本地 Rust 编译"
+      enable_local_rust_fallback
+      return 0
+    fi
+  fi
+  seed_precompiled_into_xcode_temp "$crate_hash" || true
+  install_build_pod_seed_hook "$crate_hash" || true
+}
+
+mime_guess_cache_ok() {
+  local db_dir="${HOME}/.cargo/git/db/${MIME_GUESS_CARGO_DB_NAME}"
+  [[ -d "$db_dir" ]] || return 1
+  git -C "$db_dir" cat-file -t "$MIME_GUESS_GIT_REV" >/dev/null 2>&1
+}
+
+clear_broken_mime_guess_cache() {
+  local path
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    if [[ -d "$path" ]] && git -C "$path" cat-file -t "$MIME_GUESS_GIT_REV" >/dev/null 2>&1; then
+      continue
+    fi
+    echo "    清除损坏缓存: $path"
+    rm -rf "$path"
+  done < <(find "${HOME}/.cargo/git" -maxdepth 2 -type d -name 'mime_guess-*' 2>/dev/null || true)
+}
+
+prepare_rust_git_fetch() {
+  echo "==> 配置 Cargo / Cargokit…"
+  export CARGO_NET_GIT_FETCH_WITH_CLI=true
+  # 让偶发 GitHub 访问尽快失败，避免卡数分钟
+  export GIT_HTTP_LOW_SPEED_LIMIT=1000
+  export GIT_HTTP_LOW_SPEED_TIME=15
+
   local tmp_gitconfig
   tmp_gitconfig="$(mktemp "${TMPDIR:-/tmp}/gitconfig.XXXXXX")"
-  : >"$tmp_gitconfig"
+  cat >"$tmp_gitconfig" <<'EOF'
+[http]
+	version = HTTP/1.1
+	postBuffer = 524288000
+[http "https://github.com"]
+	version = HTTP/1.1
+EOF
   export GIT_CONFIG_GLOBAL="$tmp_gitconfig"
-  # shellcheck disable=SC2064
-  trap "rm -f '$tmp_gitconfig'" EXIT
+  trap restore_build_side_effects EXIT
 
-  # 清掉上次半拉失败的 mime_guess 缓存，避免 revision not found 假阳性
+  # 只清损坏缓存；完好缓存一律保留（绝不先删再慢速重拉）
   if [[ -d "${HOME}/.cargo/git" ]]; then
-    local path
-    while IFS= read -r path; do
-      [[ -n "$path" ]] || continue
-      echo "    清除损坏缓存: $path"
-      rm -rf "$path"
-    done < <(find "${HOME}/.cargo/git" -maxdepth 2 -type d -name 'mime_guess-*' 2>/dev/null || true)
+    clear_broken_mime_guess_cache
+  fi
+
+  if uses_precompiled_binaries && [[ "${FORCE_MIME_GUESS_CRATES_IO:-0}" != "1" ]]; then
+    echo "    use_precompiled_binaries=true → pub get 后用 curl 预拉 Releases（避开 Dart 超时）"
+  elif mime_guess_cache_ok && [[ "${FORCE_MIME_GUESS_CRATES_IO:-0}" != "1" ]]; then
+    echo "    mime_guess 本地缓存可用 → 跳过 GitHub 预拉"
+  else
+    echo "    将在 pub get 后把 mime_guess 改为 crates.io（不 clone GitHub）"
   fi
 
   need_cmd rustup
   need_cmd cargo
-  # macOS universal（arm64 + x86_64）Release 需要这两个 target
   rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+}
+
+# macOS 不链接 mime_guess；去掉 git patch 后走 crates.io，构建不再依赖 GitHub。
+# 注意：改 Cargo.toml/lock 会使 precompiled crate-hash 对不上，因此仅作源码回退路径。
+bypass_mime_guess_github_patch() {
+  local cargo_toml cargo_lock
+  cargo_toml="$(find "${HOME}/.pub-cache" -path '*/super_native_extensions-*/rust/Cargo.toml' 2>/dev/null | head -n1 || true)"
+  if [[ -z "$cargo_toml" || ! -f "$cargo_toml" ]]; then
+    echo "    未找到 super_native_extensions Cargo.toml（将在 pub get 后再试）"
+    return 1
+  fi
+  cargo_lock="$(dirname "$cargo_toml")/Cargo.lock"
+  if grep -q 'knopp/mime_guess' "$cargo_toml" 2>/dev/null; then
+    echo "    改写: $cargo_toml （去掉 mime_guess git patch）"
+    # 删除 [patch.crates-io] 整段（当前仅含 mime_guess）
+    awk '
+      BEGIN { skip=0 }
+      /^\[patch\.crates-io\]/ { skip=1; next }
+      /^\[/ { skip=0 }
+      skip { next }
+      { print }
+    ' "$cargo_toml" >"${cargo_toml}.tmp" && mv "${cargo_toml}.tmp" "$cargo_toml"
+  fi
+  if [[ -f "$cargo_lock" ]] && grep -q 'knopp/mime_guess' "$cargo_lock" 2>/dev/null; then
+    echo "    改写: $cargo_lock （mime_guess → crates.io）"
+    # 让后续 cargo 按 registry 重新解析；删掉 git 源的 package 块
+    awk '
+      BEGIN { skip=0 }
+      /^\[\[package\]\]/ {
+        buf=$0 ORS
+        capturing=1
+        skip=0
+        next
+      }
+      capturing {
+        buf=buf $0 ORS
+        if ($0 ~ /knopp\/mime_guess/) skip=1
+        if ($0 ~ /^$/ || EOF) {
+          if (!skip) printf "%s", buf
+          capturing=0
+          buf=""
+          skip=0
+        }
+        next
+      }
+      { print }
+    ' "$cargo_lock" >"${cargo_lock}.tmp" && mv "${cargo_lock}.tmp" "$cargo_lock"
+  fi
+  return 0
 }
 
 read_pubspec_version() {
@@ -179,6 +474,13 @@ main() {
     flutter pub get
   else
     echo "==> SKIP_PUB_GET=1，跳过 flutter pub get"
+  fi
+
+  # pub get 之后：预拉预编译二进制（curl），失败则回退 crates.io 本地编译
+  echo "==> 准备 super_native_extensions 原生库…"
+  prepare_precompiled_or_fallback
+  if [[ "${FORCE_MIME_GUESS_CRATES_IO:-0}" == "1" ]] || { ! uses_precompiled_binaries && ! mime_guess_cache_ok; }; then
+    bypass_mime_guess_github_patch || true
   fi
 
   echo "==> flutter build macos --release"
