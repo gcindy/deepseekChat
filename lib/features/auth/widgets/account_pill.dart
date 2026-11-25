@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../chat/providers/balance_provider.dart';
 import '../../chat/screens/appearance_screen.dart';
+import '../../chat/screens/cost_dashboard_screen.dart';
 import '../../chat/screens/settings_screen.dart';
 import '../models/bound_user.dart';
 import '../providers/auth_provider.dart';
@@ -54,6 +55,14 @@ class AccountPill extends ConsumerWidget {
     ).push(MaterialPageRoute<void>(builder: (_) => const AppearanceScreen()));
   }
 
+  Future<void> _openCostDashboard(BuildContext context) async {
+    final host = _hostContext(context);
+    _maybeCloseDrawer(context);
+    await Navigator.of(host).push(
+      MaterialPageRoute<void>(builder: (_) => const CostDashboardScreen()),
+    );
+  }
+
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -77,6 +86,29 @@ class AccountPill extends ConsumerWidget {
     }
   }
 
+  void _showGuestMenu(BuildContext context, Offset globalPosition) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        globalPosition & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: const [
+        PopupMenuItem(value: 'cost', child: Text('成本明细')),
+        PopupMenuItem(value: 'login', child: Text('登录账户')),
+      ],
+    ).then((value) async {
+      if (!context.mounted || value == null) return;
+      switch (value) {
+        case 'cost':
+          await _openCostDashboard(context);
+        case 'login':
+          await _openLogin(context);
+      }
+    });
+  }
+
   void _showAccountMenu(
     BuildContext context,
     WidgetRef ref,
@@ -92,6 +124,7 @@ class AccountPill extends ConsumerWidget {
       ),
       items: [
         const PopupMenuItem(value: 'refresh', child: Text('刷新资料')),
+        const PopupMenuItem(value: 'cost', child: Text('成本明细')),
         const PopupMenuItem(value: 'appearance', child: Text('外观')),
         const PopupMenuItem(value: 'settings', child: Text('API 设置')),
         const PopupMenuDivider(),
@@ -102,6 +135,8 @@ class AccountPill extends ConsumerWidget {
       switch (value) {
         case 'refresh':
           await ref.read(authProvider.notifier).refreshProfile();
+        case 'cost':
+          await _openCostDashboard(context);
         case 'appearance':
           await _openAppearance(context);
         case 'settings':
@@ -128,21 +163,19 @@ class AccountPill extends ConsumerWidget {
         // Center loosens stretch constraints so the avatar stays square.
         child: Center(
           child: Tooltip(
-            message: user == null
-                ? '登录 DeepSeek 账户'
-                : _tooltipFor(user, status),
+            message: user == null ? '个人' : _tooltipFor(user, status),
             child: Builder(
               builder: (btnContext) {
                 return InkWell(
                   onTap: () {
-                    if (user == null) {
-                      _openLogin(context);
-                      return;
-                    }
                     final box = btnContext.findRenderObject() as RenderBox;
                     final pos = box.localToGlobal(
                       Offset(box.size.width / 2, box.size.height),
                     );
+                    if (user == null) {
+                      _showGuestMenu(context, pos);
+                      return;
+                    }
                     _showAccountMenu(context, ref, user, pos);
                   },
                   borderRadius: BorderRadius.circular(20),
@@ -161,40 +194,50 @@ class AccountPill extends ConsumerWidget {
         child: Material(
           color: AppColors.of(context).surface,
           borderRadius: BorderRadius.circular(999),
-          child: InkWell(
-            onTap: () => _openLogin(context),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
+          child: Builder(
+            builder: (btnContext) {
+              return InkWell(
+                onTap: () {
+                  final box = btnContext.findRenderObject() as RenderBox;
+                  final pos = box.localToGlobal(
+                    Offset(box.size.width / 2, box.size.height),
+                  );
+                  _showGuestMenu(context, pos);
+                },
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.of(context).border),
-              ),
-              child: Row(
-                children: [
-                  _Avatar(user: null, size: 32),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '登录 DeepSeek 账户',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.of(context).textPrimary,
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.of(context).border),
+                  ),
+                  child: Row(
+                    children: [
+                      _Avatar(user: null, size: 32),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '个人',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.of(context).textPrimary,
+                          ),
+                        ),
                       ),
-                    ),
+                      Icon(
+                        Icons.more_horiz,
+                        size: 18,
+                        color: AppColors.of(context).textSecondary,
+                      ),
+                    ],
                   ),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 18,
-                    color: AppColors.of(context).textSecondary,
-                  ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         ),
       );

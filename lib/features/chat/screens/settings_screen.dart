@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../providers/balance_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/deepseek_api.dart';
+import 'cost_dashboard_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -139,6 +140,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 subtitle: const Text('输入栏显示预估，回答后显示本次 tokens / 费用'),
                 value: settings.showCostEstimate,
                 onChanged: (v) => ref.read(settingsProvider.notifier).setShowCostEstimate(v),
+              ),
+              Divider(height: 1, color: AppColors.of(context).border),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('成本明细看板'),
+                subtitle: const Text('按会话 / 日期汇总本地调用费用'),
+                trailing: Icon(
+                  Icons.chevron_right,
+                  color: AppColors.of(context).textSecondary,
+                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CostDashboardScreen(),
+                    ),
+                  );
+                },
               ),
             ],
           ),

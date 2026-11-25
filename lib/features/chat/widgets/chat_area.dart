@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/chat_provider.dart';
 import '../screens/appearance_screen.dart';
+import '../screens/cost_dashboard_screen.dart';
 import '../screens/settings_screen.dart';
 import '../services/session_share.dart';
 import 'chat_empty_state.dart';
@@ -91,6 +92,7 @@ class ChatArea extends ConsumerWidget {
                   onSelected: (value) {
                     final page = switch (value) {
                       'appearance' => const AppearanceScreen(),
+                      'cost' => const CostDashboardScreen(),
                       'api' => const SettingsScreen(),
                       _ => null,
                     };
@@ -107,6 +109,15 @@ class ChatArea extends ConsumerWidget {
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.palette_outlined, size: 20),
                         title: Text('外观'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'cost',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.receipt_long_outlined, size: 20),
+                        title: Text('成本明细'),
                       ),
                     ),
                     PopupMenuItem(
