@@ -2,7 +2,7 @@
 # 一键打包 DeepSeekChat macOS 客户端（Release .app + DMG）。
 #
 # Usage:
-#   ./scripts/build_macos.sh                 # 打包 .app 并生成 DMG
+#   ./scripts/build_macos.sh                 # 打包（显示名 DeepSeekChat）
 #   ./scripts/build_macos.sh --app-only      # 只打 .app，不生成 DMG
 #   ./scripts/build_macos.sh --open          # 打包完成后打开输出目录
 #   ./scripts/build_macos.sh --build-name 1.2.0 --build-number 42
@@ -17,6 +17,10 @@
 #   KEEP_DATA=1                    打包后完全不动本机本地数据
 #   CLEAR_SESSIONS=1               更新打包时只清会话，仍保留登录 / API Key
 #   SKIP_INSTALL_APPS=1            跳过更新 /Applications 中的 app
+#
+# 显示名：
+#   - 本脚本打包产物：DeepSeekChat
+#   - 本地开发 / 测试（start-devices）：DeepSeekChat（开发版）
 #
 # 本机数据策略（打包成功后）：
 #   - 每台机器第一次打包：清空全部本地数据（无登录 / 无 API Key / 无会话）
@@ -35,6 +39,8 @@ PRECOMPILED_CACHE_ROOT="${HOME}/.cache/deepseekclient/cargokit-precompiled"
 
 # shellcheck source=lib/macos_app_data.sh
 source "${ROOT_DIR}/scripts/lib/macos_app_data.sh"
+# shellcheck source=lib/app_channel.sh
+source "${ROOT_DIR}/scripts/lib/app_channel.sh"
 
 die() {
   echo "error: $*" >&2
@@ -46,7 +52,7 @@ need_cmd() {
 }
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 ensure_flutter_in_path() {
@@ -462,6 +468,12 @@ parse_args() {
 
 main() {
   parse_args "$@"
+  # 打包 = 上线显示名 DeepSeekChat（无需 --prod）
+  use_pack_channel
+  local display_name
+  display_name="$(app_display_name)"
+  local channel_define
+  channel_define="$(flutter_app_channel_define)"
 
   [[ "$(uname -s)" == "Darwin" ]] || die "只能在 macOS 上打包 macOS 客户端"
   require_flutter
@@ -482,6 +494,7 @@ main() {
 
   echo "==> DeepSeekChat macOS 打包"
   echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    display: ${display_name}"
   echo "    output:  ${OUTPUT_DIR}"
 
   if [[ "${SKIP_PUB_GET:-0}" != "1" ]]; then
@@ -501,9 +514,13 @@ main() {
   echo "==> flutter build macos --release"
   flutter build macos --release \
     --build-name="$BUILD_NAME" \
-    --build-number="$BUILD_NUMBER"
+    --build-number="$BUILD_NUMBER" \
+    "$channel_define"
 
   [[ -d "$app_src" ]] || die "未找到产物：${app_src}"
+
+  # Dock / Finder 显示名：DeepSeekChat（包名仍为 DeepSeekChat.app）
+  set_macos_app_display_name "$app_src" "$display_name" || true
 
   warn_if_macos_app_running_during_pack
 
@@ -538,7 +555,7 @@ main() {
     cp -R "$pack_app" "${stage}/${APP_NAME}.app"
     ln -s /Applications "${stage}/Applications"
     hdiutil create \
-      -volname "$APP_NAME" \
+      -volname "$display_name" \
       -srcfolder "$stage" \
       -ov \
       -format UDZO \
@@ -548,6 +565,7 @@ main() {
 
   echo ""
   echo "==> 打包完成"
+  echo "    display: ${display_name}"
   if [[ -d "$out_app" ]]; then
     echo "    .app: ${out_app}"
   else

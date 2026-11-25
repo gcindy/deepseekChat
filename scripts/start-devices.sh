@@ -2,7 +2,7 @@
 # 一键启动 DeepSeekChat：无参数时直接列出所有可运行设备（桌面 / Android / iOS）。
 #
 # Usage:
-#   ./scripts/start-devices.sh                 # 列出全部可用设备并交互选择
+#   ./scripts/start-devices.sh                 # 列出全部可用设备并交互选择（开发版）
 #   ./scripts/start-devices.sh macos
 #   ./scripts/start-devices.sh windows
 #   ./scripts/start-devices.sh linux
@@ -19,6 +19,8 @@
 #   SKIP_WIPE=1          兼容旧用法；与默认行为相同（保留数据）
 #   SKIP_PUB_GET=1       跳过 flutter pub get
 #   EXTRA_ARGS=          追加传给 flutter run 的参数
+#
+# 显示名：本地启动为 DeepSeekChat（开发版）；打包请用 build_macos.sh / build-devices.sh
 
 set -euo pipefail
 
@@ -32,6 +34,8 @@ LEGACY_APP_IDS=("com.deepseek.deepseek_tool" "com.example.app" "com.notes.team")
 
 # shellcheck source=lib/macos_app_data.sh
 source "${ROOT_DIR}/scripts/lib/macos_app_data.sh"
+# shellcheck source=lib/app_channel.sh
+source "${ROOT_DIR}/scripts/lib/app_channel.sh"
 
 die() {
   echo "error: $*" >&2
@@ -132,8 +136,13 @@ maybe_pub_get() {
 }
 
 run_flutter() {
+  APP_CHANNEL=dev
+  resolve_app_channel
+  local channel_define
+  channel_define="$(flutter_app_channel_define)"
+  echo "==> 显示名：$(app_display_name)"
   # shellcheck disable=SC2086
-  flutter run "$@" ${EXTRA_ARGS:-} ${FLUTTER_ARGS[@]+"${FLUTTER_ARGS[@]}"}
+  flutter run "$@" "$channel_define" ${EXTRA_ARGS:-} ${FLUTTER_ARGS[@]+"${FLUTTER_ARGS[@]}"}
 }
 
 # ── Linux wipe / stop ─────────────────────────────────────────────────────────

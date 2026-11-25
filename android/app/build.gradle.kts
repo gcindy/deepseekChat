@@ -1,8 +1,26 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+fun dartDefinesMap(): Map<String, String> {
+    val raw = project.findProperty("dart-defines") as String? ?: return emptyMap()
+    return raw.split(",")
+        .mapNotNull { encoded ->
+            if (encoded.isBlank()) return@mapNotNull null
+            val decoded = String(Base64.getDecoder().decode(encoded))
+            val idx = decoded.indexOf('=')
+            if (idx <= 0) null else decoded.substring(0, idx) to decoded.substring(idx + 1)
+        }
+        .toMap()
+}
+
+val appChannel = dartDefinesMap()["APP_CHANNEL"] ?: "dev"
+val appDisplayName =
+    if (appChannel == "prod") "DeepSeekChat" else "DeepSeekChat（开发版）"
 
 android {
     namespace = "com.deepseek.deepseek_tool"
@@ -23,6 +41,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue("string", "app_name", appDisplayName)
     }
 
     buildTypes {

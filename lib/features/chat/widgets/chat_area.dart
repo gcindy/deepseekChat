@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/chat_provider.dart';
 import '../screens/settings_screen.dart';
@@ -27,7 +28,7 @@ class ChatArea extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(chatProvider.select((s) => s.activeSession));
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
-    final rawTitle = session?.title ?? 'DeepSeekChat';
+    final rawTitle = session?.title ?? AppConstants.appName;
     final title = _shortTitle(rawTitle);
     final isEmpty = session == null || session.isEmpty;
 
@@ -114,7 +115,7 @@ class ChatArea extends ConsumerWidget {
 /// Prefer a short session label; fall back to truncated first line.
 String _shortTitle(String title) {
   final trimmed = title.trim();
-  if (trimmed.isEmpty) return 'DeepSeekChat';
+  if (trimmed.isEmpty) return AppConstants.appName;
   if (trimmed == '新对话') return trimmed;
 
   final firstLine = trimmed.split(RegExp(r'[\r\n]+')).first.trim();
