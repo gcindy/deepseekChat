@@ -9,6 +9,7 @@ import '../../auth/widgets/account_pill.dart';
 import '../../chat/models/chat_group.dart';
 import '../../chat/models/chat_session.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../../chat/providers/settings_provider.dart';
 import '../../chat/services/session_share.dart';
 
 /// Conversation history panel used both as Drawer (mobile) and fixed rail (desktop).
@@ -29,6 +30,9 @@ class Sidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chatState = ref.watch(chatProvider);
+    final sortMode = ref.watch(
+      settingsProvider.select((s) => s.sessionSortMode),
+    );
     final sessions = chatState.sessions;
     final groups = chatState.groups;
     final ungrouped = chatState.ungroupedSessions;
@@ -107,8 +111,23 @@ class Sidebar extends ConsumerWidget {
               if (!collapsed)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  child: _NewGroupButton(
-                    onPressed: () => _showCreateGroupDialog(context, ref),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _NewGroupButton(
+                          onPressed: () => _showCreateGroupDialog(context, ref),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _SessionSortButton(
+                        mode: sortMode,
+                        onChanged: (mode) {
+                          ref
+                              .read(settingsProvider.notifier)
+                              .setSessionSortMode(mode);
+                        },
+                      ),
+                    ],
                   ),
                 ),
               Expanded(
@@ -123,184 +142,202 @@ class Sidebar extends ConsumerWidget {
                                 ),
                               ),
                       )
-                    : ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          collapsed ? 6 : 8,
-                          0,
-                          collapsed ? 6 : 8,
-                          16,
-                        ),
-                        children: [
-                          // Custom folders first (ChatGPT / 元宝 style).
-                          for (final group in groups) ...[
-                            _GroupHeader(
-                              group: group,
-                              collapsed: collapsed,
-                              sessionCount:
-                                  chatState.sessionsInGroup(group.id).length,
-                              onToggle: () {
-                                ref
-                                    .read(chatProvider.notifier)
-                                    .toggleGroupExpanded(group.id);
-                              },
-                              onNewChat: () {
-                                ref
-                                    .read(chatProvider.notifier)
-                                    .createSession(groupId: group.id);
-                                onSessionSelected?.call();
-                              },
-                              onRename: () => _showRenameGroupDialog(
-                                context,
-                                ref,
-                                group,
+                    : CustomScrollView(
+                        slivers: [
+                          if (groups.isNotEmpty)
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                collapsed ? 6 : 8,
+                                0,
+                                collapsed ? 6 : 8,
+                                0,
                               ),
-                              onDelete: () => _confirmDeleteGroup(
-                                context,
-                                ref,
-                                group,
+                              sliver: SliverReorderableList(
+                                itemCount: groups.length,
+                                onReorderItem: (oldIndex, newIndex) {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .reorderGroups(oldIndex, newIndex);
+                                },
+                                itemBuilder: (context, index) {
+                                  final group = groups[index];
+                                  final groupSessions = sortSessionsForDisplay(
+                                    chatState.sessionsInGroup(group.id),
+                                    sortMode,
+                                  );
+                                  return _GroupBlock(
+                                    key: ValueKey(group.id),
+                                    index: index,
+                                    group: group,
+                                    sessions: groupSessions,
+                                    activeSessionId: chatState.activeSessionId,
+                                    groups: groups,
+                                    collapsed: collapsed,
+                                    enableReorder: !collapsed && groups.length > 1,
+                                    onToggle: () {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .toggleGroupExpanded(group.id);
+                                    },
+                                    onNewChat: () {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .createSession(groupId: group.id);
+                                      onSessionSelected?.call();
+                                    },
+                                    onRename: () => _showRenameGroupDialog(
+                                      context,
+                                      ref,
+                                      group,
+                                    ),
+                                    onDelete: () => _confirmDeleteGroup(
+                                      context,
+                                      ref,
+                                      group,
+                                    ),
+                                    onSelectSession: (session) {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .selectSession(session.id);
+                                      onSessionSelected?.call();
+                                    },
+                                    onPin: (session) {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .togglePinSession(session.id);
+                                    },
+                                    onRenameSession: (session) =>
+                                        _showRenameDialog(context, ref, session),
+                                    onShare: (session) =>
+                                        SessionShare.copyTranscript(
+                                          context,
+                                          session,
+                                        ),
+                                    onDeleteSession: (session) {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .deleteSession(session.id);
+                                    },
+                                    onMoveToGroup: (session, groupId) {
+                                      ref
+                                          .read(chatProvider.notifier)
+                                          .moveSessionToGroup(
+                                            session.id,
+                                            groupId,
+                                          );
+                                    },
+                                    onCreateGroupAndMove: (session) =>
+                                        _showCreateGroupDialog(
+                                          context,
+                                          ref,
+                                          moveSessionId: session.id,
+                                        ),
+                                  );
+                                },
                               ),
                             ),
-                            if (group.expanded || collapsed)
-                              for (final session
-                                  in chatState.sessionsInGroup(group.id))
-                                _SessionTile(
-                                  session: session,
-                                  selected:
-                                      session.id == chatState.activeSessionId,
-                                  collapsed: collapsed,
-                                  indented: !collapsed,
-                                  groups: groups,
-                                  onTap: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .selectSession(session.id);
-                                    onSessionSelected?.call();
-                                  },
-                                  onPin: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .togglePinSession(session.id);
-                                  },
-                                  onRename: () => _showRenameDialog(
-                                    context,
-                                    ref,
-                                    session,
-                                  ),
-                                  onShare: () =>
-                                      SessionShare.copyTranscript(context, session),
-                                  onDelete: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .deleteSession(session.id);
-                                  },
-                                  onMoveToGroup: (groupId) {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .moveSessionToGroup(
-                                          session.id,
-                                          groupId,
-                                        );
-                                  },
-                                  onCreateGroupAndMove: () =>
-                                      _showCreateGroupDialog(
-                                        context,
-                                        ref,
-                                        moveSessionId: session.id,
-                                      ),
-                                ),
-                          ],
-                          // Ungrouped sessions by time.
-                          if (ungrouped.isNotEmpty) ...[
-                            if (!collapsed && groups.isNotEmpty)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
-                                child: Text(
-                                  '历史会话',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.of(context).textSecondary,
-                                  ),
-                                ),
-                              )
-                            else if (!collapsed && groups.isEmpty)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(8, 4, 8, 4),
-                                child: Text(
-                                  '历史会话',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.of(context).textSecondary,
-                                  ),
-                                ),
+                          if (ungrouped.isNotEmpty)
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                collapsed ? 6 : 8,
+                                0,
+                                collapsed ? 6 : 8,
+                                16,
                               ),
-                            for (final section
-                                in _groupSessionsByTime(ungrouped)) ...[
-                              if (!collapsed)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    10,
-                                    8,
-                                    4,
-                                  ),
-                                  child: Text(
-                                    section.label,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.of(context).textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              for (final session in section.sessions)
-                                _SessionTile(
-                                  session: session,
-                                  selected:
-                                      session.id == chatState.activeSessionId,
-                                  collapsed: collapsed,
-                                  groups: groups,
-                                  onTap: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .selectSession(session.id);
-                                    onSessionSelected?.call();
-                                  },
-                                  onPin: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .togglePinSession(session.id);
-                                  },
-                                  onRename: () => _showRenameDialog(
-                                    context,
-                                    ref,
-                                    session,
-                                  ),
-                                  onShare: () =>
-                                      SessionShare.copyTranscript(context, session),
-                                  onDelete: () {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .deleteSession(session.id);
-                                  },
-                                  onMoveToGroup: (groupId) {
-                                    ref
-                                        .read(chatProvider.notifier)
-                                        .moveSessionToGroup(
-                                          session.id,
-                                          groupId,
-                                        );
-                                  },
-                                  onCreateGroupAndMove: () =>
-                                      _showCreateGroupDialog(
-                                        context,
-                                        ref,
-                                        moveSessionId: session.id,
+                              sliver: SliverList(
+                                delegate: SliverChildListDelegate([
+                                  if (!collapsed)
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        8,
+                                        groups.isNotEmpty ? 12 : 4,
+                                        8,
+                                        4,
                                       ),
-                                ),
-                            ],
-                          ],
+                                      child: Text(
+                                        '历史会话',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.of(
+                                            context,
+                                          ).textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  for (final section
+                                      in sectionSessions(ungrouped, sortMode)) ...[
+                                    if (!collapsed && section.label.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          8,
+                                          10,
+                                          8,
+                                          4,
+                                        ),
+                                        child: Text(
+                                          section.label,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.of(
+                                              context,
+                                            ).textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    for (final session in section.sessions)
+                                      _SessionTile(
+                                        session: session,
+                                        selected: session.id ==
+                                            chatState.activeSessionId,
+                                        collapsed: collapsed,
+                                        groups: groups,
+                                        onTap: () {
+                                          ref
+                                              .read(chatProvider.notifier)
+                                              .selectSession(session.id);
+                                          onSessionSelected?.call();
+                                        },
+                                        onPin: () {
+                                          ref
+                                              .read(chatProvider.notifier)
+                                              .togglePinSession(session.id);
+                                        },
+                                        onRename: () => _showRenameDialog(
+                                          context,
+                                          ref,
+                                          session,
+                                        ),
+                                        onShare: () =>
+                                            SessionShare.copyTranscript(
+                                              context,
+                                              session,
+                                            ),
+                                        onDelete: () {
+                                          ref
+                                              .read(chatProvider.notifier)
+                                              .deleteSession(session.id);
+                                        },
+                                        onMoveToGroup: (groupId) {
+                                          ref
+                                              .read(chatProvider.notifier)
+                                              .moveSessionToGroup(
+                                                session.id,
+                                                groupId,
+                                              );
+                                        },
+                                        onCreateGroupAndMove: () =>
+                                            _showCreateGroupDialog(
+                                              context,
+                                              ref,
+                                              moveSessionId: session.id,
+                                            ),
+                                      ),
+                                  ],
+                                ]),
+                              ),
+                            ),
                         ],
                       ),
               ),
@@ -465,50 +502,128 @@ class Sidebar extends ConsumerWidget {
   }
 }
 
-class _SessionSection {
-  const _SessionSection({required this.label, required this.sessions});
+class _SessionSortButton extends StatelessWidget {
+  const _SessionSortButton({
+    required this.mode,
+    required this.onChanged,
+  });
 
-  final String label;
-  final List<ChatSession> sessions;
+  final SessionSortMode mode;
+  final ValueChanged<SessionSortMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: PopupMenuButton<SessionSortMode>(
+        tooltip: '会话排序：${mode.label}',
+        initialValue: mode,
+        onSelected: onChanged,
+        padding: EdgeInsets.zero,
+        itemBuilder: (context) => [
+          for (final option in SessionSortMode.values)
+            CheckedPopupMenuItem(
+              value: option,
+              checked: option == mode,
+              child: Text(option.label),
+            ),
+        ],
+        child: Container(
+          height: 36,
+          width: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.of(context).border),
+          ),
+          child: Icon(
+            Icons.sort,
+            size: 18,
+            color: AppColors.of(context).textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-List<_SessionSection> _groupSessionsByTime(List<ChatSession> sessions) {
-  final now = DateTime.now();
-  final todayStart = DateTime(now.year, now.month, now.day);
-  final yesterdayStart = todayStart.subtract(const Duration(days: 1));
-  final weekStart = todayStart.subtract(const Duration(days: 7));
+class _GroupBlock extends StatelessWidget {
+  const _GroupBlock({
+    super.key,
+    required this.index,
+    required this.group,
+    required this.sessions,
+    required this.activeSessionId,
+    required this.groups,
+    required this.collapsed,
+    required this.enableReorder,
+    required this.onToggle,
+    required this.onNewChat,
+    required this.onRename,
+    required this.onDelete,
+    required this.onSelectSession,
+    required this.onPin,
+    required this.onRenameSession,
+    required this.onShare,
+    required this.onDeleteSession,
+    required this.onMoveToGroup,
+    required this.onCreateGroupAndMove,
+  });
 
-  final pinned = <ChatSession>[];
-  final today = <ChatSession>[];
-  final yesterday = <ChatSession>[];
-  final week = <ChatSession>[];
-  final older = <ChatSession>[];
+  final int index;
+  final ChatGroup group;
+  final List<ChatSession> sessions;
+  final String? activeSessionId;
+  final List<ChatGroup> groups;
+  final bool collapsed;
+  final bool enableReorder;
+  final VoidCallback onToggle;
+  final VoidCallback onNewChat;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+  final ValueChanged<ChatSession> onSelectSession;
+  final ValueChanged<ChatSession> onPin;
+  final ValueChanged<ChatSession> onRenameSession;
+  final ValueChanged<ChatSession> onShare;
+  final ValueChanged<ChatSession> onDeleteSession;
+  final void Function(ChatSession session, String? groupId) onMoveToGroup;
+  final ValueChanged<ChatSession> onCreateGroupAndMove;
 
-  for (final session in sessions) {
-    if (session.pinned) {
-      pinned.add(session);
-      continue;
-    }
-    final t = session.updatedAt;
-    if (!t.isBefore(todayStart)) {
-      today.add(session);
-    } else if (!t.isBefore(yesterdayStart)) {
-      yesterday.add(session);
-    } else if (!t.isBefore(weekStart)) {
-      week.add(session);
-    } else {
-      older.add(session);
-    }
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupHeader(
+          group: group,
+          collapsed: collapsed,
+          sessionCount: sessions.length,
+          reorderIndex: enableReorder ? index : null,
+          onToggle: onToggle,
+          onNewChat: onNewChat,
+          onRename: onRename,
+          onDelete: onDelete,
+        ),
+        if (group.expanded || collapsed)
+          for (final session in sessions)
+            _SessionTile(
+              session: session,
+              selected: session.id == activeSessionId,
+              collapsed: collapsed,
+              indented: !collapsed,
+              groups: groups,
+              onTap: () => onSelectSession(session),
+              onPin: () => onPin(session),
+              onRename: () => onRenameSession(session),
+              onShare: () => onShare(session),
+              onDelete: () => onDeleteSession(session),
+              onMoveToGroup: (groupId) => onMoveToGroup(session, groupId),
+              onCreateGroupAndMove: () => onCreateGroupAndMove(session),
+            ),
+      ],
+    );
   }
-
-  return [
-    if (pinned.isNotEmpty) _SessionSection(label: '置顶', sessions: pinned),
-    if (today.isNotEmpty) _SessionSection(label: '今天', sessions: today),
-    if (yesterday.isNotEmpty)
-      _SessionSection(label: '昨天', sessions: yesterday),
-    if (week.isNotEmpty) _SessionSection(label: '7天内', sessions: week),
-    if (older.isNotEmpty) _SessionSection(label: '更早', sessions: older),
-  ];
 }
 
 class _NewChatButton extends StatelessWidget {
@@ -645,11 +760,13 @@ class _GroupHeader extends StatelessWidget {
     required this.onRename,
     required this.onDelete,
     this.collapsed = false,
+    this.reorderIndex,
   });
 
   final ChatGroup group;
   final int sessionCount;
   final bool collapsed;
+  final int? reorderIndex;
   final VoidCallback onToggle;
   final VoidCallback onNewChat;
   final VoidCallback onRename;
@@ -682,6 +799,23 @@ class _GroupHeader extends StatelessWidget {
       );
     }
 
+    final dragHandle = reorderIndex == null
+        ? null
+        : ReorderableDragStartListener(
+            index: reorderIndex!,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Tooltip(
+                message: '拖拽调整分组顺序',
+                child: Icon(
+                  Icons.drag_indicator,
+                  size: 18,
+                  color: AppColors.of(context).textSecondary,
+                ),
+              ),
+            ),
+          );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
@@ -691,9 +825,10 @@ class _GroupHeader extends StatelessWidget {
           onTap: onToggle,
           borderRadius: BorderRadius.circular(10),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 4, 2, 4),
+            padding: const EdgeInsets.fromLTRB(2, 4, 2, 4),
             child: Row(
               children: [
+                ?dragHandle,
                 Icon(
                   group.expanded
                       ? Icons.expand_more

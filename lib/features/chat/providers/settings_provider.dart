@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/storage/hive_storage.dart';
+import '../models/session_sort_mode.dart';
+
+export '../models/session_sort_mode.dart';
 
 /// Persisted appearance preference (maps to Flutter [ThemeMode]).
 enum AppThemePreference {
@@ -41,6 +44,7 @@ class AppSettings {
     this.userLocation = '',
     this.showCostEstimate = true,
     this.themePreference = AppThemePreference.system,
+    this.sessionSortMode = SessionSortMode.time,
   });
 
   final String apiKey;
@@ -49,6 +53,7 @@ class AppSettings {
   final String userLocation;
   final bool showCostEstimate;
   final AppThemePreference themePreference;
+  final SessionSortMode sessionSortMode;
 
   String get resolvedApiKey {
     final stored = apiKey.trim();
@@ -65,6 +70,7 @@ class AppSettings {
     String? userLocation,
     bool? showCostEstimate,
     AppThemePreference? themePreference,
+    SessionSortMode? sessionSortMode,
   }) {
     return AppSettings(
       apiKey: apiKey ?? this.apiKey,
@@ -73,6 +79,7 @@ class AppSettings {
       userLocation: userLocation ?? this.userLocation,
       showCostEstimate: showCostEstimate ?? this.showCostEstimate,
       themePreference: themePreference ?? this.themePreference,
+      sessionSortMode: sessionSortMode ?? this.sessionSortMode,
     );
   }
 }
@@ -85,6 +92,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
             as String;
     final themeRaw =
         HiveStorage.settings.get(ApiConstants.hiveThemeMode) as String?;
+    final sortRaw =
+        HiveStorage.settings.get(ApiConstants.hiveSessionSortMode) as String?;
     return AppSettings(
       apiKey: stored,
       safetyCheckEnabled: _bool(ApiConstants.hiveSafetyCheck, true),
@@ -95,6 +104,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
           '',
       showCostEstimate: _bool(ApiConstants.hiveShowCostEstimate, true),
       themePreference: AppThemePreference.fromStorage(themeRaw),
+      sessionSortMode: SessionSortMode.fromStorage(sortRaw),
     );
   }
 
@@ -136,6 +146,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
       value.storageValue,
     );
     state = state.copyWith(themePreference: value);
+  }
+
+  Future<void> setSessionSortMode(SessionSortMode value) async {
+    await HiveStorage.settings.put(
+      ApiConstants.hiveSessionSortMode,
+      value.storageValue,
+    );
+    state = state.copyWith(sessionSortMode: value);
   }
 }
 

@@ -75,4 +75,7 @@ abstract final class ApiConstants {
 
   /// Appearance: `system` | `light` | `dark`.
   static const String hiveThemeMode = 'theme_mode';
+
+  /// Sidebar session list sort: `time` | `name` | `model`.
+  static const String hiveSessionSortMode = 'session_sort_mode';
 }

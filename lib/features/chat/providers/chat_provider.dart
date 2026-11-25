@@ -295,6 +295,25 @@ class ChatNotifier extends Notifier<ChatState> {
     _persist(immediate: true);
   }
 
+  /// Drag-reorder custom folders.
+  ///
+  /// [oldIndex]/[newIndex] match [SliverReorderableList.onReorderItem]
+  /// (already adjusted when moving downward).
+  void reorderGroups(int oldIndex, int newIndex) {
+    if (oldIndex == newIndex) return;
+    final groups = [...state.groups];
+    if (oldIndex < 0 || oldIndex >= groups.length) return;
+    if (newIndex < 0 || newIndex >= groups.length) return;
+    final moved = groups.removeAt(oldIndex);
+    groups.insert(newIndex, moved);
+    final reindexed = [
+      for (var i = 0; i < groups.length; i++)
+        groups[i].copyWith(sortOrder: i),
+    ];
+    state = state.copyWith(groups: reindexed);
+    _persist(immediate: true);
+  }
+
   /// Request scroll-to a message inside the active transcript (consumed by UI).
   void jumpToMessage(String messageId) {
     state = state.copyWith(jumpToMessageId: messageId);
