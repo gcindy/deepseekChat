@@ -21,6 +21,11 @@
 #   IOS_EXPORT_METHOD=   iOS 导出方式：app-store|ad-hoc|development|enterprise
 #   INSTALL_APPS=1       macOS 打包后覆盖更新 /Applications（默认不安装）
 #
+# 版本号（各平台共用同一次）：
+#   - 默认读本地最新 git tag（v1.0.0+N）；未打 tag 前各平台打包版本相同
+#   - 更新代码后执行 ./scripts/bump-version.sh 打 tag，版本号才 +1
+#   - --build-name / --build-number 可临时覆盖
+#
 # 显示名：
 #   - 本脚本打包产物：DeepSeekChat
 #   - 本地开发 / 测试（start-devices）：DeepSeekChat（开发版）
@@ -50,11 +55,14 @@ FORMAT=""
 OPEN_OUT="${OPEN:-0}"
 BUILD_NAME=""
 BUILD_NUMBER=""
+VERSION_SOURCE=""
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 IOS_EXPORT_METHOD="${IOS_EXPORT_METHOD:-}"
 
 # shellcheck source=lib/app_channel.sh
 source "${ROOT_DIR}/scripts/lib/app_channel.sh"
+# shellcheck source=lib/version.sh
+source "${ROOT_DIR}/scripts/lib/version.sh"
 
 die() {
   echo "error: $*" >&2
@@ -66,7 +74,7 @@ need_cmd() {
 }
 
 usage() {
-  sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 detect_host_os() {
@@ -136,25 +144,6 @@ require_flutter() {
   ensure_flutter_in_path || die "找不到 flutter（请先安装 Flutter 并加入 PATH）"
 }
 
-read_pubspec_version() {
-  local line name build
-  line="$(grep -E '^version:' "${ROOT_DIR}/pubspec.yaml" | head -n1 | awk '{print $2}')"
-  [[ -n "$line" ]] || die "无法从 pubspec.yaml 读取 version"
-  name="${line%%+*}"
-  build="${line##*+}"
-  if [[ "$name" == "$line" ]]; then
-    build="1"
-  fi
-  echo "${name} ${build}"
-}
-
-resolve_version() {
-  local pub_name pub_build
-  read -r pub_name pub_build < <(read_pubspec_version)
-  BUILD_NAME="${BUILD_NAME:-$pub_name}"
-  BUILD_NUMBER="${BUILD_NUMBER:-$pub_build}"
-}
-
 maybe_pub_get() {
   if [[ "${SKIP_PUB_GET:-0}" != "1" ]]; then
     echo "==> flutter pub get"
@@ -162,10 +151,6 @@ maybe_pub_get() {
   else
     echo "==> SKIP_PUB_GET=1，跳过 flutter pub get"
   fi
-}
-
-stamp_now() {
-  date +%Y%m%d-%H%M%S
 }
 
 default_output_dir() {
@@ -535,15 +520,13 @@ pack_macos() {
   use_pack_channel
 
   local out_dir="${OUTPUT_DIR:-$(default_output_dir macos)}"
-  local stamp
-  stamp="$(stamp_now)"
   local macos_script="${ROOT_DIR}/scripts/build_macos.sh"
   [[ -x "$macos_script" || -f "$macos_script" ]] || die "缺少 ${macos_script}"
   local display_name
   display_name="$(app_display_name)"
 
   echo "==> DeepSeekChat macOS 打包（${FORMAT}）"
-  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER} (${VERSION_SOURCE:-cli})"
   echo "    display: ${display_name}"
   echo "    output:  ${out_dir}"
 
@@ -566,7 +549,7 @@ pack_macos() {
     pkg)
       bash "$macos_script" --app-only "${build_args[@]}"
       local out_app="${out_dir}/${APP_NAME}.app"
-      local out_pkg="${out_dir}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}.pkg"
+      local out_pkg="${out_dir}/${APP_NAME}-${BUILD_NAME}.pkg"
       pack_macos_pkg_from_app "$out_app" "$out_pkg"
       echo ""
       echo "==> PKG 打包完成"
@@ -728,8 +711,6 @@ pack_windows() {
   maybe_pub_get
 
   local out_dir="${OUTPUT_DIR:-$(default_output_dir windows)}"
-  local stamp
-  stamp="$(stamp_now)"
   local release_dir="${ROOT_DIR}/build/windows/x64/runner/Release"
   local display_name channel_define
   display_name="$(app_display_name)"
@@ -737,7 +718,7 @@ pack_windows() {
   mkdir -p "$out_dir"
 
   echo "==> DeepSeekChat Windows 打包（${FORMAT}）"
-  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER} (${VERSION_SOURCE:-cli})"
   echo "    display: ${display_name}"
   echo "    output:  ${out_dir}"
 
@@ -753,7 +734,7 @@ pack_windows() {
 
   case "$FORMAT" in
     zip)
-      local out_zip="${out_dir}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}-windows.zip"
+      local out_zip="${out_dir}/${APP_NAME}-${BUILD_NAME}-windows.zip"
       echo "==> 生成 ZIP → ${out_zip}"
       make_windows_zip "$release_dir" "$out_zip"
       echo ""
@@ -766,7 +747,7 @@ pack_windows() {
       iscc="$(find_inno_iscc)" || die "未找到 Inno Setup 编译器 ISCC.exe。请安装 Inno Setup 6，或设置 INNO_SETUP_ISCC=/path/to/ISCC.exe"
       local stage="${out_dir}/_installer_stage"
       local iss="${out_dir}/${APP_NAME}.iss"
-      local out_base="${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}-Setup"
+      local out_base="${APP_NAME}-${BUILD_NAME}-Setup"
       rm -rf "$stage"
       mkdir -p "$stage"
       cp -R "${release_dir}/." "$stage/"
@@ -802,15 +783,13 @@ pack_android() {
   maybe_pub_get
 
   local out_dir="${OUTPUT_DIR:-$(default_output_dir android)}"
-  local stamp
-  stamp="$(stamp_now)"
   local display_name channel_define
   display_name="$(app_display_name)"
   channel_define="$(flutter_app_channel_define)"
   mkdir -p "$out_dir"
 
   echo "==> DeepSeekChat Android 打包（${FORMAT}）"
-  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER} (${VERSION_SOURCE:-cli})"
   echo "    display: ${display_name}"
   echo "    appId:   ${ANDROID_APP_ID}"
   echo "    output:  ${out_dir}"
@@ -824,7 +803,7 @@ pack_android() {
         "$channel_define"
       local src="${ROOT_DIR}/build/app/outputs/flutter-apk/app-release.apk"
       [[ -f "$src" ]] || die "未找到 APK：${src}"
-      local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}.apk"
+      local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}.apk"
       cp -f "$src" "$dest"
       echo ""
       echo "==> 打包完成"
@@ -839,7 +818,7 @@ pack_android() {
         "$channel_define"
       local src="${ROOT_DIR}/build/app/outputs/bundle/release/app-release.aab"
       [[ -f "$src" ]] || die "未找到 AAB：${src}"
-      local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}.aab"
+      local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}.aab"
       cp -f "$src" "$dest"
       echo ""
       echo "==> 打包完成"
@@ -875,8 +854,6 @@ pack_ios() {
   maybe_pub_get
 
   local out_dir="${OUTPUT_DIR:-$(default_output_dir ios)}"
-  local stamp
-  stamp="$(stamp_now)"
   mkdir -p "$out_dir"
 
   local export_method="${IOS_EXPORT_METHOD:-ad-hoc}"
@@ -885,7 +862,7 @@ pack_ios() {
   channel_define="$(flutter_app_channel_define)"
 
   echo "==> DeepSeekChat iOS 打包（ipa / ${export_method}）"
-  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER} (${VERSION_SOURCE:-cli})"
   echo "    display: ${display_name}"
   echo "    bundle:  ${IOS_BUNDLE_ID}"
   echo "    output:  ${out_dir}"
@@ -924,7 +901,7 @@ pack_ios() {
   [[ -n "$ipa_src" && -f "$ipa_src" ]] || die \
     "未找到 .ipa。请在 Xcode 中确认签名（Bundle ID=${IOS_BUNDLE_ID}，Automatic Signing），或检查 build/ios/archive/"
 
-  local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}-${export_method}.ipa"
+  local dest="${out_dir}/${APP_NAME}-${BUILD_NAME}.ipa"
   cp -f "$ipa_src" "$dest"
 
   echo ""

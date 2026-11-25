@@ -18,6 +18,11 @@
 #   CLEAR_SESSIONS=1               更新打包时只清会话，仍保留登录 / API Key
 #   INSTALL_APPS=1                 打包后覆盖更新 /Applications 中的 app（默认不安装）
 #
+# 版本号：
+#   - 默认读本地最新 git tag（v1.0.0+N）；与其它平台打包共用同一次版本
+#   - 更新代码后执行 ./scripts/bump-version.sh 打 tag，版本号才 +1
+#   - --build-name / --build-number 可临时覆盖
+#
 # 显示名：
 #   - 本脚本打包产物：DeepSeekChat
 #   - 本地开发 / 测试（start-devices）：DeepSeekChat（开发版）
@@ -41,6 +46,8 @@ PRECOMPILED_CACHE_ROOT="${HOME}/.cache/deepseekclient/cargokit-precompiled"
 source "${ROOT_DIR}/scripts/lib/macos_app_data.sh"
 # shellcheck source=lib/app_channel.sh
 source "${ROOT_DIR}/scripts/lib/app_channel.sh"
+# shellcheck source=lib/version.sh
+source "${ROOT_DIR}/scripts/lib/version.sh"
 
 die() {
   echo "error: $*" >&2
@@ -52,7 +59,7 @@ need_cmd() {
 }
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 ensure_flutter_in_path() {
@@ -403,22 +410,11 @@ bypass_mime_guess_github_patch() {
   return 0
 }
 
-read_pubspec_version() {
-  local line name build
-  line="$(grep -E '^version:' "${ROOT_DIR}/pubspec.yaml" | head -n1 | awk '{print $2}')"
-  [[ -n "$line" ]] || die "无法从 pubspec.yaml 读取 version"
-  name="${line%%+*}"
-  build="${line##*+}"
-  if [[ "$name" == "$line" ]]; then
-    build="1"
-  fi
-  echo "${name} ${build}"
-}
-
 APP_ONLY=0
 OPEN_OUT=0
 BUILD_NAME=""
 BUILD_NUMBER=""
+VERSION_SOURCE=""
 OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT_DIR}"
 
 parse_args() {
@@ -481,19 +477,14 @@ main() {
   prepare_rust_git_fetch
   cd "$ROOT_DIR"
 
-  local pub_name pub_build
-  read -r pub_name pub_build < <(read_pubspec_version)
-  BUILD_NAME="${BUILD_NAME:-$pub_name}"
-  BUILD_NUMBER="${BUILD_NUMBER:-$pub_build}"
+  resolve_version
 
   local app_src="${ROOT_DIR}/build/macos/Build/Products/Release/${APP_NAME}.app"
-  local stamp
-  stamp="$(date +%Y%m%d-%H%M%S)"
   local out_app="${OUTPUT_DIR}/${APP_NAME}.app"
-  local out_dmg="${OUTPUT_DIR}/${APP_NAME}-${BUILD_NAME}+${BUILD_NUMBER}-${stamp}.dmg"
+  local out_dmg="${OUTPUT_DIR}/${APP_NAME}-${BUILD_NAME}.dmg"
 
   echo "==> DeepSeekChat macOS 打包"
-  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER}"
+  echo "    version: ${BUILD_NAME}+${BUILD_NUMBER} (${VERSION_SOURCE:-cli})"
   echo "    display: ${display_name}"
   echo "    output:  ${OUTPUT_DIR}"
 
