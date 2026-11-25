@@ -9,6 +9,7 @@ import '../../auth/widgets/account_pill.dart';
 import '../../chat/models/chat_group.dart';
 import '../../chat/models/chat_session.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../../chat/services/session_share.dart';
 
 /// Conversation history panel used both as Drawer (mobile) and fixed rail (desktop).
 class Sidebar extends ConsumerWidget {
@@ -185,6 +186,8 @@ class Sidebar extends ConsumerWidget {
                                     ref,
                                     session,
                                   ),
+                                  onShare: () =>
+                                      SessionShare.copyTranscript(context, session),
                                   onDelete: () {
                                     ref
                                         .read(chatProvider.notifier)
@@ -274,6 +277,8 @@ class Sidebar extends ConsumerWidget {
                                     ref,
                                     session,
                                   ),
+                                  onShare: () =>
+                                      SessionShare.copyTranscript(context, session),
                                   onDelete: () {
                                     ref
                                         .read(chatProvider.notifier)
@@ -777,6 +782,7 @@ class _SessionTile extends StatelessWidget {
     required this.onTap,
     required this.onPin,
     required this.onRename,
+    required this.onShare,
     required this.onDelete,
     required this.onMoveToGroup,
     required this.onCreateGroupAndMove,
@@ -793,6 +799,7 @@ class _SessionTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onPin;
   final VoidCallback onRename;
+  final VoidCallback onShare;
   final VoidCallback onDelete;
   final ValueChanged<String?> onMoveToGroup;
   final VoidCallback onCreateGroupAndMove;
@@ -872,6 +879,8 @@ class _SessionTile extends StatelessWidget {
                         onPin();
                       case _SessionAction.rename:
                         onRename();
+                      case _SessionAction.share:
+                        onShare();
                       case _SessionAction.delete:
                         onDelete();
                       case _SessionAction.moveToGroup:
@@ -891,6 +900,10 @@ class _SessionTile extends StatelessWidget {
                       const PopupMenuItem(
                         value: _SessionMenuValue(_SessionAction.rename),
                         child: Text('重命名'),
+                      ),
+                      const PopupMenuItem(
+                        value: _SessionMenuValue(_SessionAction.share),
+                        child: Text('分享会话'),
                       ),
                     ];
 
@@ -956,6 +969,7 @@ class _SessionTile extends StatelessWidget {
 enum _SessionAction {
   pin,
   rename,
+  share,
   delete,
   moveToGroup,
   createGroup,

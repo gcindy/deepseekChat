@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../providers/chat_provider.dart';
 import '../screens/appearance_screen.dart';
 import '../screens/settings_screen.dart';
+import '../services/session_share.dart';
 import 'chat_empty_state.dart';
 import 'chat_input_bar.dart';
 import 'message_list.dart';
@@ -55,7 +56,17 @@ class ChatArea extends ConsumerWidget {
                 : null,
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
-              if (!isEmpty && !isGenerating)
+              if (!isEmpty && !isGenerating) ...[
+                IconButton(
+                  tooltip: '分享会话',
+                  onPressed: () {
+                    dismissKeyboard();
+                    final active = ref.read(chatProvider).activeSession;
+                    if (active == null) return;
+                    SessionShare.copyTranscript(context, active);
+                  },
+                  icon: const Icon(Icons.ios_share_rounded),
+                ),
                 IconButton(
                   tooltip: 'Fork 当前对话',
                   onPressed: () {
@@ -71,6 +82,7 @@ class ChatArea extends ConsumerWidget {
                   },
                   icon: const Icon(Icons.call_split_rounded),
                 ),
+              ],
               if (showSettingsButton)
                 PopupMenuButton<String>(
                   tooltip: '设置',
