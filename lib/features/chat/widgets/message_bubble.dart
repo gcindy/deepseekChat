@@ -165,7 +165,7 @@ class _UserBubble extends ConsumerWidget {
                             const SizedBox(height: 8),
                         ],
                         if (message.content.isNotEmpty)
-                          SelectableText(
+                          Text(
                             message.content,
                             style: TextStyle(
                               fontSize: 15,
@@ -944,7 +944,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
           if (_expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: SelectableText(
+              child: Text(
                 widget.text,
                 style: const TextStyle(
                   fontSize: 13,

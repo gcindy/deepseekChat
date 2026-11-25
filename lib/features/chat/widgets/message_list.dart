@@ -135,30 +135,34 @@ class _MessageListState extends ConsumerState<MessageList> {
             constraints: const BoxConstraints(
               maxWidth: AppConstants.chatContentMaxWidth,
             ),
-            child: ListView.builder(
-              controller: _controller,
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              itemCount: messages.length,
-              itemBuilder: (context, index) {
-                final ChatMessage message = messages[index];
-                final isLastAssistant =
-                    !message.isUser &&
-                    index == messages.lastIndexWhere((m) => !m.isUser);
-                final pos = MessageTree.siblingPosition(allMessages, message);
-                return KeyedSubtree(
-                  key: _keyFor(message.id),
-                  child: MessageBubble(
-                    key: ValueKey(message.id),
-                    message: message,
-                    showRegenerate: isLastAssistant && !isGenerating,
-                    branchIndex: pos.index,
-                    branchTotal: pos.total,
-                    canFork: !isGenerating && messages.isNotEmpty,
-                  ),
-                );
-              },
+            // One SelectionArea so drag-select can span paragraphs / messages
+            // (nested SelectableText would isolate each block).
+            child: SelectionArea(
+              child: ListView.builder(
+                controller: _controller,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                itemCount: messages.length,
+                itemBuilder: (context, index) {
+                  final ChatMessage message = messages[index];
+                  final isLastAssistant =
+                      !message.isUser &&
+                      index == messages.lastIndexWhere((m) => !m.isUser);
+                  final pos = MessageTree.siblingPosition(allMessages, message);
+                  return KeyedSubtree(
+                    key: _keyFor(message.id),
+                    child: MessageBubble(
+                      key: ValueKey(message.id),
+                      message: message,
+                      showRegenerate: isLastAssistant && !isGenerating,
+                      branchIndex: pos.index,
+                      branchTotal: pos.total,
+                      canFork: !isGenerating && messages.isNotEmpty,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

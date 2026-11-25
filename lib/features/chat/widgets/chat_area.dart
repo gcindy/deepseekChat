@@ -86,11 +86,15 @@ class ChatArea extends ConsumerWidget {
             ],
           ),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: dismissKeyboard,
-              child: isEmpty ? const ChatEmptyState() : const MessageList(),
-            ),
+            // Only empty state uses tap-to-dismiss; MessageList needs
+            // SelectionArea drag / Cmd+C without a competing GestureDetector.
+            child: isEmpty
+                ? GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: dismissKeyboard,
+                    child: const ChatEmptyState(),
+                  )
+                : const MessageList(),
           ),
           if (isGenerating)
             Padding(

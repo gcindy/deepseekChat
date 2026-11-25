@@ -15,7 +15,8 @@ class MarkdownContent extends StatelessWidget {
   const MarkdownContent({
     super.key,
     required this.data,
-    this.selectable = true,
+    /// Prefer false under a parent [SelectionArea] so multi-block drag-select works.
+    this.selectable = false,
   });
 
   final String data;
@@ -222,17 +223,18 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
 
     final code = element.textContent;
 
-    // Isolate from parent Markdown selection so each fence can be selected
-    // on its own; keep the header copy button for one-tap full-block copy.
-    return SelectionContainer.disabled(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: ColoredBox(
-          color: const Color(0xFFF6F8FA),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
+    // Plain Text.rich so parent SelectionArea can include code in multi-line
+    // drags; header button still copies the whole fence in one tap.
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: ColoredBox(
+        color: const Color(0xFFF6F8FA),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Keep chrome out of transcript selection.
+            SelectionContainer.disabled(
+              child: Container(
                 padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
                 color: const Color(0xFFEEF1F4),
                 child: Row(
@@ -251,25 +253,25 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
                   ],
                 ),
               ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.all(12),
-                child: _SelectableHighlight(
-                  code: code,
-                  language: language,
-                ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(12),
+              child: _HighlightCode(
+                code: code,
+                language: language,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Syntax-highlighted code that supports drag-to-select / copy.
-class _SelectableHighlight extends StatelessWidget {
-  const _SelectableHighlight({
+/// Syntax-highlighted code as [Text.rich] (participates in [SelectionArea]).
+class _HighlightCode extends StatelessWidget {
+  const _HighlightCode({
     required this.code,
     required this.language,
   });
@@ -326,12 +328,11 @@ class _SelectableHighlight extends StatelessWidget {
       color: theme[_rootKey]?.color ?? const Color(0xff000000),
     );
 
-    return SelectableText.rich(
+    return Text.rich(
       TextSpan(
         style: base,
         children: _convert(nodes, theme),
       ),
-      style: base,
     );
   }
 }
@@ -421,23 +422,25 @@ class _CopyableTableBuilder extends MarkdownElementBuilder {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-                color: const Color(0xFFEEF1F4),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        '表格',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
+              SelectionContainer.disabled(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                  color: const Color(0xFFEEF1F4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '表格',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    _BlockCopyButton(text: copyText, tooltip: '复制表格'),
-                  ],
+                      _BlockCopyButton(text: copyText, tooltip: '复制表格'),
+                    ],
+                  ),
                 ),
               ),
               SingleChildScrollView(
