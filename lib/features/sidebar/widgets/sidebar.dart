@@ -213,11 +213,12 @@ class Sidebar extends ConsumerWidget {
                                           context,
                                           session,
                                         ),
-                                    onDeleteSession: (session) {
-                                      ref
-                                          .read(chatProvider.notifier)
-                                          .deleteSession(session.id);
-                                    },
+                                    onDeleteSession: (session) =>
+                                        _confirmDeleteSession(
+                                          context,
+                                          ref,
+                                          session,
+                                        ),
                                     onMoveToGroup: (session, groupId) {
                                       ref
                                           .read(chatProvider.notifier)
@@ -314,11 +315,11 @@ class Sidebar extends ConsumerWidget {
                                               context,
                                               session,
                                             ),
-                                        onDelete: () {
-                                          ref
-                                              .read(chatProvider.notifier)
-                                              .deleteSession(session.id);
-                                        },
+                                        onDelete: () => _confirmDeleteSession(
+                                          context,
+                                          ref,
+                                          session,
+                                        ),
                                         onMoveToGroup: (groupId) {
                                           ref
                                               .read(chatProvider.notifier)
@@ -499,6 +500,38 @@ class Sidebar extends ConsumerWidget {
     );
     if (confirmed != true) return;
     ref.read(chatProvider.notifier).deleteGroup(group.id);
+  }
+
+  Future<void> _confirmDeleteSession(
+    BuildContext context,
+    WidgetRef ref,
+    ChatSession session,
+  ) async {
+    final title = session.title.trim().isEmpty ? '未命名会话' : session.title;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('删除会话'),
+          content: Text('确定删除「$title」？此操作不可撤销。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true) return;
+    ref.read(chatProvider.notifier).deleteSession(session.id);
   }
 }
 
