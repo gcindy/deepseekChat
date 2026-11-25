@@ -9,6 +9,7 @@
 #   ./scripts/build-devices.sh android apk
 #   ./scripts/build-devices.sh ios ipa
 #   ./scripts/build-devices.sh ios ipa --export-method ad-hoc
+#   ./scripts/build-devices.sh all                     # 当前主机可打的全部平台（默认格式）
 #   ./scripts/build-devices.sh --platform android --format aab --open
 #   ./scripts/build-devices.sh --build-name 1.2.0 --build-number 42 macos pkg
 #
@@ -33,6 +34,7 @@
 #   Windows  → zip | exe   （需在 Windows 上执行；exe 需安装 Inno Setup）
 #   Android  → apk | aab
 #   iOS      → ipa         （需在 macOS + Xcode 签名环境）
+#   all      → 按主机依次打可支持平台（默认：macos=dmg, windows=zip, android=apk, ios=ipa）
 
 set -euo pipefail
 
@@ -64,7 +66,7 @@ need_cmd() {
 }
 
 usage() {
-  sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 detect_host_os() {
@@ -213,6 +215,27 @@ normalize_platform() {
     win|windows) echo "windows" ;;
     android) echo "android" ;;
     ios|iphone|ipad) echo "ios" ;;
+    all|全部|所有|所有平台) echo "all" ;;
+    *) return 1 ;;
+  esac
+}
+
+# 当前主机可执行的打包平台（跨机平台会跳过）。
+platforms_for_host() {
+  case "$(detect_host_os)" in
+    macos) echo "macos android ios" ;;
+    windows) echo "windows android" ;;
+    linux) echo "android" ;;
+    *) return 1 ;;
+  esac
+}
+
+default_format_for_platform() {
+  case "$1" in
+    macos) echo "dmg" ;;
+    windows) echo "zip" ;;
+    android) echo "apk" ;;
+    ios) echo "ipa" ;;
     *) return 1 ;;
   esac
 }
@@ -287,7 +310,7 @@ parse_args() {
         OPEN_OUT=1
         ;;
       --platform)
-        [[ $# -ge 2 ]] || die "--platform 需要 macos|windows|android|ios"
+        [[ $# -ge 2 ]] || die "--platform 需要 macos|windows|android|ios|all"
         PLATFORM="$(normalize_platform "$2")" || die "未知平台：$2"
         shift
         ;;
@@ -360,39 +383,118 @@ parse_args() {
   fi
 }
 
+ensure_single_platform_format() {
+  local platform="$1"
+  local format_var="$2"
+  local current="${!format_var}"
+
+  if [[ -n "$current" ]]; then
+    current="$(normalize_format "$platform" "$current")" \
+      || die "平台 ${platform} 不支持格式：${current}"
+    printf -v "$format_var" '%s' "$current"
+    return 0
+  fi
+
+  local opts
+  # shellcheck disable=SC2206
+  opts=($(formats_for_platform "$platform"))
+  if [[ ${#opts[@]} -eq 1 ]]; then
+    printf -v "$format_var" '%s' "${opts[0]}"
+    echo ""
+    echo "==> ${platform} 产物格式：${!format_var}"
+    return 0
+  fi
+
+  case "$platform" in
+    macos) prompt_choice "选择 macOS 产物格式" "$format_var" "${opts[@]}" ;;
+    windows) prompt_choice "选择 Windows 产物格式" "$format_var" "${opts[@]}" ;;
+    android) prompt_choice "选择 Android 产物格式" "$format_var" "${opts[@]}" ;;
+    ios) prompt_choice "选择 iOS 产物格式" "$format_var" "${opts[@]}" ;;
+  esac
+}
+
+ensure_ios_export_method() {
+  if [[ -z "$IOS_EXPORT_METHOD" ]]; then
+    prompt_choice "选择 iOS 导出方式（签名 / 分发）" IOS_EXPORT_METHOD \
+      "ad-hoc" "app-store" "development" "enterprise"
+  else
+    IOS_EXPORT_METHOD="$(normalize_ios_export_method "$IOS_EXPORT_METHOD")" \
+      || die "未知 iOS 导出方式：${IOS_EXPORT_METHOD}"
+  fi
+}
+
 ensure_platform_format() {
   if [[ -z "$PLATFORM" ]]; then
-    prompt_choice "选择打包平台" PLATFORM "macos" "windows" "android" "ios"
+    prompt_choice "选择打包平台" PLATFORM "macos" "windows" "android" "ios" "all"
   fi
 
-  if [[ -n "$FORMAT" ]]; then
-    FORMAT="$(normalize_format "$PLATFORM" "$FORMAT")" || die "平台 ${PLATFORM} 不支持格式：${FORMAT}"
-  else
-    local opts
-    # shellcheck disable=SC2206
-    opts=($(formats_for_platform "$PLATFORM"))
-    if [[ ${#opts[@]} -eq 1 ]]; then
-      FORMAT="${opts[0]}"
-      echo ""
-      echo "==> ${PLATFORM} 产物格式：${FORMAT}"
-    else
-      case "$PLATFORM" in
-        macos) prompt_choice "选择 macOS 产物格式" FORMAT "${opts[@]}" ;;
-        windows) prompt_choice "选择 Windows 产物格式" FORMAT "${opts[@]}" ;;
-        android) prompt_choice "选择 Android 产物格式" FORMAT "${opts[@]}" ;;
-        ios) prompt_choice "选择 iOS 产物格式" FORMAT "${opts[@]}" ;;
-      esac
+  if [[ "$PLATFORM" == "all" ]]; then
+    if [[ -n "$FORMAT" ]]; then
+      die "平台 all 不支持指定单一格式（请去掉 format，或改选具体平台）"
     fi
+    return 0
   fi
+
+  ensure_single_platform_format "$PLATFORM" FORMAT
 
   if [[ "$PLATFORM" == "ios" ]]; then
-    if [[ -z "$IOS_EXPORT_METHOD" ]]; then
-      prompt_choice "选择 iOS 导出方式（签名 / 分发）" IOS_EXPORT_METHOD \
-        "ad-hoc" "app-store" "development" "enterprise"
-    else
-      IOS_EXPORT_METHOD="$(normalize_ios_export_method "$IOS_EXPORT_METHOD")" \
-        || die "未知 iOS 导出方式：${IOS_EXPORT_METHOD}"
+    ensure_ios_export_method
+  fi
+}
+
+pack_one_platform() {
+  local platform="$1"
+  local format="$2"
+  PLATFORM="$platform"
+  FORMAT="$format"
+
+  echo ""
+  if [[ "$platform" == "ios" ]]; then
+    echo "==> 将打包：platform=${platform}  format=${format}  export=${IOS_EXPORT_METHOD}  display=$(app_display_name)"
+  else
+    echo "==> 将打包：platform=${platform}  format=${format}  display=$(app_display_name)"
+  fi
+
+  case "$platform" in
+    macos) pack_macos ;;
+    windows) pack_windows ;;
+    android) pack_android ;;
+    ios) pack_ios ;;
+    *) die "未知平台：${platform}" ;;
+  esac
+}
+
+pack_all_platforms() {
+  local host_os
+  host_os="$(detect_host_os)"
+  local -a targets
+  # shellcheck disable=SC2206
+  targets=($(platforms_for_host)) || die "当前主机（${host_os}）无可打包平台"
+
+  echo ""
+  echo "==> 所有平台：主机=${host_os}，将依次打包：${targets[*]}"
+
+  local want_open="$OPEN_OUT"
+  OPEN_OUT=0
+
+  local platform format
+  local -a done_list=()
+  for platform in "${targets[@]}"; do
+    format="$(default_format_for_platform "$platform")"
+    if [[ "$platform" == "ios" ]]; then
+      ensure_ios_export_method
     fi
+    echo ""
+    echo "========== [${platform} / ${format}] =========="
+    pack_one_platform "$platform" "$format"
+    done_list+=("${platform}:${format}")
+  done
+
+  OPEN_OUT="$want_open"
+  echo ""
+  echo "==> 全部打包完成：${done_list[*]}"
+  if [[ "$OPEN_OUT" == "1" ]]; then
+    open_output_dir "${ROOT_DIR}/dist"
   fi
 }
 
@@ -833,20 +935,12 @@ main() {
   use_pack_channel
   ensure_platform_format
 
-  echo ""
-  if [[ "$PLATFORM" == "ios" ]]; then
-    echo "==> 将打包：platform=${PLATFORM}  format=${FORMAT}  export=${IOS_EXPORT_METHOD}  display=$(app_display_name)"
-  else
-    echo "==> 将打包：platform=${PLATFORM}  format=${FORMAT}  display=$(app_display_name)"
+  if [[ "$PLATFORM" == "all" ]]; then
+    pack_all_platforms
+    return 0
   fi
 
-  case "$PLATFORM" in
-    macos) pack_macos ;;
-    windows) pack_windows ;;
-    android) pack_android ;;
-    ios) pack_ios ;;
-    *) die "未知平台：${PLATFORM}" ;;
-  esac
+  pack_one_platform "$PLATFORM" "$FORMAT"
 }
 
 main "$@"
