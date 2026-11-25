@@ -140,7 +140,7 @@ class _UserBubble extends ConsumerWidget {
                       ),
                       border: excluded
                           ? Border.all(
-                              color: AppColors.textSecondary
+                              color: AppColors.of(context).textSecondary
                                   .withValues(alpha: 0.35),
                             )
                           : null,
@@ -170,11 +170,11 @@ class _UserBubble extends ConsumerWidget {
                             style: TextStyle(
                               fontSize: 15,
                               height: 1.45,
-                              color: AppColors.textPrimary,
+                              color: AppColors.of(context).textPrimary,
                               decoration: excluded
                                   ? TextDecoration.lineThrough
                                   : TextDecoration.none,
-                              decorationColor: AppColors.textSecondary,
+                              decorationColor: AppColors.of(context).textSecondary,
                             ),
                           ),
                       ],
@@ -281,9 +281,9 @@ class _SentAttachmentChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -366,7 +366,7 @@ class _AssistantBubble extends ConsumerWidget {
                         fontWeight: FontWeight.w600,
                         color: searching
                             ? AppColors.webSearch
-                            : AppColors.textSecondary,
+                            : AppColors.of(context).textSecondary,
                       ),
                     ),
                   ),
@@ -390,9 +390,9 @@ class _AssistantBubble extends ConsumerWidget {
                     Flexible(
                       child: excluded
                           ? DefaultTextStyle.merge(
-                              style: const TextStyle(
+                              style: TextStyle(
                                 decoration: TextDecoration.lineThrough,
-                                decorationColor: AppColors.textSecondary,
+                                decorationColor: AppColors.of(context).textSecondary,
                               ),
                               child: MarkdownContent(data: message.content),
                             )
@@ -402,9 +402,9 @@ class _AssistantBubble extends ConsumerWidget {
                   ],
                 )
               else if (!message.hasError)
-                const Text(
+                Text(
                   '…',
-                  style: TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.of(context).textSecondary),
                 ),
               if (message.hasSources) ...[
                 const SizedBox(height: 12),
@@ -587,24 +587,24 @@ class _ExcludedBadge extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
-          color: AppColors.hover,
+          color: AppColors.of(context).hover,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: AppColors.of(context).border),
         ),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               Icons.visibility_off_outlined,
               size: 12,
-              color: AppColors.textSecondary,
+              color: AppColors.of(context).textSecondary,
             ),
             SizedBox(width: 4),
             Text(
               '已排除出上下文',
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -667,7 +667,7 @@ class _ActionIcon extends StatelessWidget {
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       onPressed: onPressed,
-      icon: Icon(icon, size: 18, color: color ?? AppColors.textSecondary),
+      icon: Icon(icon, size: 18, color: color ?? AppColors.of(context).textSecondary),
     );
   }
 }
@@ -755,9 +755,9 @@ class _SourcesBlockState extends State<_SourcesBlock> {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.sidebarBg,
+        color: AppColors.of(context).sidebarBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -788,7 +788,7 @@ class _SourcesBlockState extends State<_SourcesBlock> {
                   Icon(
                     _expanded ? Icons.expand_less : Icons.expand_more,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ],
               ),
@@ -841,11 +841,11 @@ class _SourcesBlockState extends State<_SourcesBlock> {
                                       sources[i].displayTitle,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
                                         height: 1.35,
                                         fontWeight: FontWeight.w600,
-                                        color: AppColors.textPrimary,
+                                        color: AppColors.of(context).textPrimary,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -858,18 +858,18 @@ class _SourcesBlockState extends State<_SourcesBlock> {
                                               sources[i].url),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11.5,
-                                        color: AppColors.textSecondary,
+                                        color: AppColors.of(context).textSecondary,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              const Icon(
+                              Icon(
                                 Icons.copy_outlined,
                                 size: 14,
-                                color: AppColors.textSecondary,
+                                color: AppColors.of(context).textSecondary,
                               ),
                             ],
                           ),
@@ -902,9 +902,9 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.sidebarBg,
+        color: AppColors.of(context).sidebarBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -935,7 +935,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
                   Icon(
                     _expanded ? Icons.expand_less : Icons.expand_more,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ],
               ),
@@ -946,10 +946,10 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Text(
                 widget.text,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   height: 1.5,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ),
@@ -1022,9 +1022,9 @@ class _UsageFooter extends StatelessWidget {
     ];
     return Text(
       parts.join(' · '),
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 11.5,
-        color: AppColors.textSecondary,
+        color: AppColors.of(context).textSecondary,
         height: 1.3,
       ),
     );
@@ -1043,9 +1043,9 @@ class _ErrorRetryBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF1F0),
+        color: AppColors.of(context).errorFill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFFCCC7)),
+        border: Border.all(color: AppColors.of(context).errorBorder),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1055,10 +1055,12 @@ class _ErrorRetryBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 height: 1.4,
-                color: Color(0xFFA8071A),
+                color: AppColors.of(context).isDark
+                    ? const Color(0xFFFFA39E)
+                    : const Color(0xFFA8071A),
               ),
             ),
           ),

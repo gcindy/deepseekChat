@@ -29,7 +29,7 @@ Future<void> showLoginSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     enableDrag: false,
-    backgroundColor: AppColors.surface,
+    backgroundColor: AppColors.of(context).surface,
     builder: (context) {
       return SizedBox(
         height: height * 0.92,
@@ -115,13 +115,13 @@ class _LoginBodyState extends ConsumerState<_LoginBody>
           padding: EdgeInsets.fromLTRB(20, widget.asDialog ? 16 : 8, 8, 0),
           child: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   '登录 DeepSeek 账户',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
                 ),
               ),
@@ -133,17 +133,17 @@ class _LoginBodyState extends ConsumerState<_LoginBody>
             ],
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: Text(
             '验证码登录走官方短信/邮箱验证码；微信登录嵌入官方 WxLogin 快捷登录（避免已登录态跳到「绑定邮箱」）',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 13, color: AppColors.of(context).textSecondary),
           ),
         ),
         TabBar(
           controller: _tabs,
           labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
+          unselectedLabelColor: AppColors.of(context).textSecondary,
           indicatorColor: AppColors.primary,
           tabs: const [
             Tab(text: '验证码登录'),
@@ -165,13 +165,13 @@ class _LoginBodyState extends ConsumerState<_LoginBody>
                   initialMode: _mode,
                   onCaptured: _onCaptured,
                 )
-              : const Center(
+              : Center(
                   child: Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
                       '当前桌面平台暂未内嵌 WebView。\n请在 macOS / iOS / Android 上使用验证码或微信登录。',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.of(context).textSecondary),
                     ),
                   ),
                 ),

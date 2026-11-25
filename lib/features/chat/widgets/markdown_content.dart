@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/github.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:highlight/highlight.dart' show Node, highlight;
@@ -40,49 +41,49 @@ class MarkdownContent extends StatelessWidget {
     }
 
     final sheet = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: const TextStyle(
+      p: TextStyle(
         fontSize: 15,
         height: 1.55,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
-      h1: const TextStyle(
+      h1: TextStyle(
         fontSize: 22,
         height: 1.3,
         fontWeight: FontWeight.w700,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
-      h2: const TextStyle(
+      h2: TextStyle(
         fontSize: 18,
         height: 1.35,
         fontWeight: FontWeight.w700,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
-      h3: const TextStyle(
+      h3: TextStyle(
         fontSize: 16,
         height: 1.4,
         fontWeight: FontWeight.w600,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
       h1Padding: const EdgeInsets.only(top: 18, bottom: 8),
       h2Padding: const EdgeInsets.only(top: 16, bottom: 6),
       h3Padding: const EdgeInsets.only(top: 14, bottom: 6),
       pPadding: const EdgeInsets.only(bottom: 8),
-      listBullet: const TextStyle(
+      listBullet: TextStyle(
         fontSize: 15,
         height: 1.45,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
       listIndent: 22,
       orderedListAlign: WrapAlignment.start,
       unorderedListAlign: WrapAlignment.start,
-      code: const TextStyle(
+      code: TextStyle(
         fontFamily: 'monospace',
         fontSize: 13,
-        backgroundColor: AppColors.inputFill,
-        color: AppColors.textPrimary,
+        backgroundColor: AppColors.of(context).inputFill,
+        color: AppColors.of(context).textPrimary,
       ),
       blockquoteDecoration: BoxDecoration(
-        color: AppColors.inputFill,
+        color: AppColors.of(context).inputFill,
         borderRadius: const BorderRadius.only(
           topRight: Radius.circular(8),
           bottomRight: Radius.circular(8),
@@ -92,23 +93,23 @@ class MarkdownContent extends StatelessWidget {
         ),
       ),
       blockquotePadding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      horizontalRuleDecoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.border, width: 1)),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.of(context).border, width: 1)),
       ),
-      tableHead: const TextStyle(
+      tableHead: TextStyle(
         fontSize: 13.5,
         fontWeight: FontWeight.w600,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
-      tableBody: const TextStyle(
+      tableBody: TextStyle(
         fontSize: 13.5,
         height: 1.4,
-        color: AppColors.textPrimary,
+        color: AppColors.of(context).textPrimary,
       ),
       tableHeadAlign: TextAlign.left,
       tableBorder: TableBorder(
         horizontalInside: BorderSide(
-          color: AppColors.border.withValues(alpha: 0.7),
+          color: AppColors.of(context).border.withValues(alpha: 0.7),
           width: 1,
         ),
         verticalInside: BorderSide.none,
@@ -123,7 +124,7 @@ class MarkdownContent extends StatelessWidget {
         vertical: 10,
       ),
       tableCellsDecoration: BoxDecoration(
-        color: AppColors.sidebarBg.withValues(alpha: 0.85),
+        color: AppColors.of(context).sidebarBg.withValues(alpha: 0.85),
       ),
     );
 
@@ -186,7 +187,7 @@ class _BlockCopyButtonState extends State<_BlockCopyButton> {
       icon: Icon(
         _copied ? Icons.check_rounded : Icons.copy_outlined,
         size: 16,
-        color: _copied ? AppColors.webSearch : AppColors.textSecondary,
+        color: _copied ? AppColors.webSearch : AppColors.of(context).textSecondary,
       ),
     );
   }
@@ -200,18 +201,24 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
         (element.textContent.contains('\n'));
 
     if (!isBlock) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-        decoration: BoxDecoration(
-          color: AppColors.inputFill,
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          element.textContent,
-          style:
-              preferredStyle?.copyWith(fontFamily: 'monospace', fontSize: 13) ??
-              const TextStyle(fontFamily: 'monospace', fontSize: 13),
-        ),
+      return Builder(
+        builder: (context) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+              color: AppColors.of(context).inputFill,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              element.textContent,
+              style: preferredStyle?.copyWith(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                  ) ??
+                  const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            ),
+          );
+        },
       );
     }
 
@@ -225,46 +232,51 @@ class _HighlightCodeBuilder extends MarkdownElementBuilder {
 
     // Plain Text.rich so parent SelectionArea can include code in multi-line
     // drags; header button still copies the whole fence in one tap.
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: ColoredBox(
-        color: const Color(0xFFF6F8FA),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Keep chrome out of transcript selection.
-            SelectionContainer.disabled(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-                color: const Color(0xFFEEF1F4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        language,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
+    return Builder(
+      builder: (context) {
+        final colors = AppColors.of(context);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: ColoredBox(
+            color: colors.codeBlockBg,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Keep chrome out of transcript selection.
+                SelectionContainer.disabled(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+                    color: colors.codeBlockHeader,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            language,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
+                        _BlockCopyButton(text: code, tooltip: '复制代码'),
+                      ],
                     ),
-                    _BlockCopyButton(text: code, tooltip: '复制代码'),
-                  ],
+                  ),
                 ),
-              ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.all(12),
+                  child: _HighlightCode(
+                    code: code,
+                    language: language,
+                  ),
+                ),
+              ],
             ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(12),
-              child: _HighlightCode(
-                code: code,
-                language: language,
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -322,10 +334,11 @@ class _HighlightCode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = githubTheme;
+    final theme = AppColors.of(context).isDark ? atomOneDarkTheme : githubTheme;
     final nodes = highlight.parse(code, language: language).nodes ?? const [];
     final base = _textStyle.copyWith(
-      color: theme[_rootKey]?.color ?? const Color(0xff000000),
+      color: theme[_rootKey]?.color ??
+          (AppColors.of(context).isDark ? const Color(0xFFABB2BF) : const Color(0xff000000)),
     );
 
     return Text.rich(
@@ -418,22 +431,22 @@ class _CopyableTableBuilder extends MarkdownElementBuilder {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: ColoredBox(
-          color: AppColors.sidebarBg.withValues(alpha: 0.85),
+          color: AppColors.of(context).sidebarBg.withValues(alpha: 0.85),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SelectionContainer.disabled(
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-                  color: const Color(0xFFEEF1F4),
+                  color: AppColors.of(context).codeBlockHeader,
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '表格',
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.textSecondary,
+                            color: AppColors.of(context).textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -450,7 +463,7 @@ class _CopyableTableBuilder extends MarkdownElementBuilder {
                   defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                   border: TableBorder(
                     horizontalInside: BorderSide(
-                      color: AppColors.border.withValues(alpha: 0.7),
+                      color: AppColors.of(context).border.withValues(alpha: 0.7),
                       width: 1,
                     ),
                   ),
@@ -462,7 +475,7 @@ class _CopyableTableBuilder extends MarkdownElementBuilder {
                             : (i.isOdd
                                   ? null
                                   : BoxDecoration(
-                                      color: AppColors.sidebarBg.withValues(
+                                      color: AppColors.of(context).sidebarBg.withValues(
                                         alpha: 0.85,
                                       ),
                                     )),
@@ -481,7 +494,7 @@ class _CopyableTableBuilder extends MarkdownElementBuilder {
                                   fontWeight: i == 0
                                       ? FontWeight.w600
                                       : FontWeight.w400,
-                                  color: AppColors.textPrimary,
+                                  color: AppColors.of(context).textPrimary,
                                 ),
                               ),
                             ),

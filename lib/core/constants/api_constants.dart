@@ -72,4 +72,7 @@ abstract final class ApiConstants {
 
   /// Show pre-send cost estimate + per-message usage footer.
   static const String hiveShowCostEstimate = 'show_cost_estimate';
+
+  /// Appearance: `system` | `light` | `dark`.
+  static const String hiveThemeMode = 'theme_mode';
 }

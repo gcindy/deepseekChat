@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../chat/providers/balance_provider.dart';
+import '../../chat/screens/appearance_screen.dart';
 import '../../chat/screens/settings_screen.dart';
 import '../models/bound_user.dart';
 import '../providers/auth_provider.dart';
@@ -45,6 +46,14 @@ class AccountPill extends ConsumerWidget {
     ).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
+  Future<void> _openAppearance(BuildContext context) async {
+    final host = _hostContext(context);
+    _maybeCloseDrawer(context);
+    await Navigator.of(
+      host,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AppearanceScreen()));
+  }
+
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -83,6 +92,7 @@ class AccountPill extends ConsumerWidget {
       ),
       items: [
         const PopupMenuItem(value: 'refresh', child: Text('刷新资料')),
+        const PopupMenuItem(value: 'appearance', child: Text('外观')),
         const PopupMenuItem(value: 'settings', child: Text('API 设置')),
         const PopupMenuDivider(),
         const PopupMenuItem(value: 'logout', child: Text('退出登录')),
@@ -92,6 +102,8 @@ class AccountPill extends ConsumerWidget {
       switch (value) {
         case 'refresh':
           await ref.read(authProvider.notifier).refreshProfile();
+        case 'appearance':
+          await _openAppearance(context);
         case 'settings':
           await _openSettings(context);
         case 'logout':
@@ -119,11 +131,24 @@ class AccountPill extends ConsumerWidget {
             message: user == null
                 ? '登录 DeepSeek 账户'
                 : _tooltipFor(user, status),
-            child: InkWell(
-              onTap: () =>
-                  user == null ? _openLogin(context) : _openSettings(context),
-              borderRadius: BorderRadius.circular(20),
-              child: _Avatar(user: user, size: 32),
+            child: Builder(
+              builder: (btnContext) {
+                return InkWell(
+                  onTap: () {
+                    if (user == null) {
+                      _openLogin(context);
+                      return;
+                    }
+                    final box = btnContext.findRenderObject() as RenderBox;
+                    final pos = box.localToGlobal(
+                      Offset(box.size.width / 2, box.size.height),
+                    );
+                    _showAccountMenu(context, ref, user, pos);
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: _Avatar(user: user, size: 32),
+                );
+              },
             ),
           ),
         ),
@@ -134,7 +159,7 @@ class AccountPill extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
         child: Material(
-          color: AppColors.surface,
+          color: AppColors.of(context).surface,
           borderRadius: BorderRadius.circular(999),
           child: InkWell(
             onTap: () => _openLogin(context),
@@ -144,9 +169,9 @@ class AccountPill extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColors.of(context).border),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   _Avatar(user: null, size: 32),
                   SizedBox(width: 10),
@@ -158,14 +183,14 @@ class AccountPill extends ConsumerWidget {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary,
+                        color: AppColors.of(context).textPrimary,
                       ),
                     ),
                   ),
                   Icon(
                     Icons.chevron_right,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ],
               ),
@@ -178,7 +203,7 @@ class AccountPill extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       child: Material(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(999),
         elevation: 0,
         child: Container(
@@ -186,10 +211,12 @@ class AccountPill extends ConsumerWidget {
           padding: const EdgeInsets.only(left: 8, right: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
+                color: Colors.black.withValues(
+                  alpha: AppColors.of(context).isDark ? 0.35 : 0.04,
+                ),
                 blurRadius: 8,
                 offset: const Offset(0, 1),
               ),
@@ -207,10 +234,10 @@ class AccountPill extends ConsumerWidget {
                         user.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
+                          color: AppColors.of(context).textPrimary,
                         ),
                       ),
                     ),
@@ -233,10 +260,10 @@ class AccountPill extends ConsumerWidget {
                       );
                       _showAccountMenu(context, ref, user, pos);
                     },
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.more_horiz,
                       size: 20,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                   );
                 },
@@ -374,7 +401,7 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final borderColor = user?.isMember == true
         ? const Color(0xFFD4A017)
-        : AppColors.border;
+        : AppColors.of(context).border;
 
     final url = user?.avatarUrl;
     final Widget child = url != null && url.isNotEmpty
@@ -416,11 +443,11 @@ class _InitialsAvatar extends StatelessWidget {
     if (user == null) {
       return CircleAvatar(
         radius: size / 2,
-        backgroundColor: AppColors.inputFill,
+        backgroundColor: AppColors.of(context).inputFill,
         child: Icon(
           Icons.person_outline,
           size: size * 0.55,
-          color: AppColors.textSecondary,
+          color: AppColors.of(context).textSecondary,
         ),
       );
     }

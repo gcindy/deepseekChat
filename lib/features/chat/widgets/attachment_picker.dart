@@ -16,7 +16,7 @@ class AttachmentPicker {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       builder: (context) {
         return SafeArea(
           child: Column(
@@ -111,12 +111,12 @@ class _AttachmentCard extends StatelessWidget {
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppColors.inputFill,
+                color: AppColors.of(context).inputFill,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: attachment.hasFailed
                       ? const Color(0xFFFFA39E)
-                      : AppColors.border,
+                      : AppColors.of(context).border,
                 ),
               ),
               child: ClipRRect(
@@ -221,8 +221,8 @@ class _ImageThumb extends StatelessWidget {
     if (attachment.path.isNotEmpty && File(attachment.path).existsSync()) {
       return Image.file(File(attachment.path), fit: BoxFit.cover);
     }
-    return const Center(
-      child: Icon(Icons.image_outlined, color: AppColors.textSecondary),
+    return Center(
+      child: Icon(Icons.image_outlined, color: AppColors.of(context).textSecondary),
     );
   }
 }
@@ -266,10 +266,10 @@ class _FileThumb extends StatelessWidget {
                   attachment.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -285,7 +285,7 @@ class _FileThumb extends StatelessWidget {
                     fontSize: 11,
                     color: attachment.hasFailed
                         ? const Color(0xFFCF1322)
-                        : AppColors.textSecondary,
+                        : AppColors.of(context).textSecondary,
                   ),
                 ),
               ],

@@ -52,17 +52,17 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         if (isDesktop) {
           return Scaffold(
             key: _scaffoldKey,
-            backgroundColor: AppColors.background,
+            backgroundColor: AppColors.of(context).background,
             body: Row(
               children: [
                 Sidebar(
                   collapsed: _sidebarCollapsed,
                   onToggleCollapse: _toggleSidebar,
                 ),
-                const VerticalDivider(
+                VerticalDivider(
                   width: 1,
                   thickness: 1,
-                  color: AppColors.border,
+                  color: AppColors.of(context).border,
                 ),
                 Expanded(
                   child: ChatArea(
@@ -79,7 +79,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: AppColors.background,
+          backgroundColor: AppColors.of(context).background,
           drawer: Drawer(
             width: AppConstants.sidebarWidth + 20,
             child: Sidebar(

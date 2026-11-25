@@ -38,7 +38,7 @@ class Sidebar extends ConsumerWidget {
               : AppConstants.sidebarWidth);
 
     return Material(
-      color: AppColors.sidebarBg,
+      color: AppColors.of(context).sidebarBg,
       child: SafeArea(
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
@@ -60,13 +60,13 @@ class Sidebar extends ConsumerWidget {
                         children: [
                           const AppLogo(size: 22),
                           const SizedBox(width: 8),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               AppConstants.appName,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
+                                color: AppColors.of(context).textPrimary,
                               ),
                             ),
                           ),
@@ -115,10 +115,10 @@ class Sidebar extends ConsumerWidget {
                     ? Center(
                         child: collapsed
                             ? const SizedBox.shrink()
-                            : const Text(
+                            : Text(
                                 '暂无会话',
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                  color: AppColors.of(context).textSecondary,
                                 ),
                               ),
                       )
@@ -209,26 +209,26 @@ class Sidebar extends ConsumerWidget {
                           // Ungrouped sessions by time.
                           if (ungrouped.isNotEmpty) ...[
                             if (!collapsed && groups.isNotEmpty)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
                                 child: Text(
                                   '历史会话',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textSecondary,
+                                    color: AppColors.of(context).textSecondary,
                                   ),
                                 ),
                               )
                             else if (!collapsed && groups.isEmpty)
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.fromLTRB(8, 4, 8, 4),
                                 child: Text(
                                   '历史会话',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.textSecondary,
+                                    color: AppColors.of(context).textSecondary,
                                   ),
                                 ),
                               ),
@@ -244,10 +244,10 @@ class Sidebar extends ConsumerWidget {
                                   ),
                                   child: Text(
                                     section.label,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
+                                      color: AppColors.of(context).textSecondary,
                                     ),
                                   ),
                                 ),
@@ -299,7 +299,7 @@ class Sidebar extends ConsumerWidget {
                         ],
                       ),
               ),
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.of(context).border),
               AccountPill(collapsed: collapsed, closeDrawerFirst: isDrawer),
               const SizedBox(height: 8),
             ],
@@ -532,7 +532,7 @@ class _NewChatButton extends StatelessWidget {
       return Tooltip(
         message: label,
         child: Material(
-          color: AppColors.surface,
+          color: AppColors.of(context).surface,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             onTap: onPressed,
@@ -542,7 +542,7 @@ class _NewChatButton extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: AppColors.of(context).border),
               ),
               child: const Icon(Icons.add, size: 18, color: AppColors.primary),
             ),
@@ -554,7 +554,7 @@ class _NewChatButton extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Material(
-        color: AppColors.surface,
+        color: AppColors.of(context).surface,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onPressed,
@@ -564,9 +564,9 @@ class _NewChatButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppColors.of(context).border),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Icon(Icons.add, size: 18, color: AppColors.primary),
                 SizedBox(width: 8),
@@ -575,7 +575,7 @@ class _NewChatButton extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: AppColors.of(context).textPrimary,
                   ),
                 ),
               ],
@@ -605,14 +605,14 @@ class _NewGroupButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppColors.of(context).border),
           ),
-          child: const Row(
+          child: Row(
             children: [
               Icon(
                 Icons.create_new_folder_outlined,
                 size: 16,
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
               ),
               SizedBox(width: 8),
               Text(
@@ -620,7 +620,7 @@ class _NewGroupButton extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ],
@@ -663,12 +663,12 @@ class _GroupHeader extends StatelessWidget {
             child: InkWell(
               onTap: onToggle,
               borderRadius: BorderRadius.circular(10),
-              child: const SizedBox(
+              child: SizedBox(
                 height: 40,
                 child: Icon(
                   Icons.folder_outlined,
                   size: 16,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ),
@@ -694,7 +694,7 @@ class _GroupHeader extends StatelessWidget {
                       ? Icons.expand_more
                       : Icons.chevron_right,
                   size: 18,
-                  color: AppColors.textSecondary,
+                  color: AppColors.of(context).textSecondary,
                 ),
                 const SizedBox(width: 2),
                 Icon(
@@ -710,10 +710,10 @@ class _GroupHeader extends StatelessWidget {
                     group.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                      color: AppColors.of(context).textPrimary,
                     ),
                   ),
                 ),
@@ -722,19 +722,19 @@ class _GroupHeader extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 2),
                     child: Text(
                       '$sessionCount',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.textSecondary,
+                        color: AppColors.of(context).textSecondary,
                       ),
                     ),
                   ),
                 PopupMenuButton<_GroupAction>(
                   tooltip: '更多',
                   padding: EdgeInsets.zero,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.more_horiz,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                   onSelected: (action) {
                     switch (action) {
@@ -805,7 +805,7 @@ class _SessionTile extends StatelessWidget {
         child: Tooltip(
           message: session.title,
           child: Material(
-            color: selected ? AppColors.hover : Colors.transparent,
+            color: selected ? AppColors.of(context).hover : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             child: InkWell(
               onTap: onTap,
@@ -817,7 +817,7 @@ class _SessionTile extends StatelessWidget {
                       ? Icons.push_pin
                       : Icons.chat_bubble_outline,
                   size: 16,
-                  color: selected ? AppColors.primary : AppColors.textSecondary,
+                  color: selected ? AppColors.primary : AppColors.of(context).textSecondary,
                 ),
               ),
             ),
@@ -829,7 +829,7 @@ class _SessionTile extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(indented ? 14 : 0, 2, 0, 2),
       child: Material(
-        color: selected ? AppColors.hover : Colors.transparent,
+        color: selected ? AppColors.of(context).hover : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: onTap,
@@ -843,7 +843,7 @@ class _SessionTile extends StatelessWidget {
                       ? Icons.push_pin
                       : Icons.chat_bubble_outline,
                   size: 16,
-                  color: selected ? AppColors.primary : AppColors.textSecondary,
+                  color: selected ? AppColors.primary : AppColors.of(context).textSecondary,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -854,17 +854,17 @@ class _SessionTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: AppColors.textPrimary,
+                      color: AppColors.of(context).textPrimary,
                     ),
                   ),
                 ),
                 PopupMenuButton<_SessionMenuValue>(
                   tooltip: '更多',
                   padding: EdgeInsets.zero,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.more_horiz,
                     size: 18,
-                    color: AppColors.textSecondary,
+                    color: AppColors.of(context).textSecondary,
                   ),
                   onSelected: (value) {
                     switch (value.action) {

@@ -24,7 +24,7 @@ class VoiceRecordingSheet extends ConsumerStatefulWidget {
       context: context,
       isDismissible: false,
       enableDrag: false,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.of(context).surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -191,25 +191,25 @@ class _VoiceRecordingSheetState extends ConsumerState<VoiceRecordingSheet> {
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.border,
+                color: AppColors.of(context).border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
             const SizedBox(height: 16),
             Text(
               isTranscribing ? '正在识别…' : '正在聆听',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: AppColors.of(context).textPrimary,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               isTranscribing ? '请稍候，DeepSeek ASR 处理中' : '松开发送 · 最长 2 分钟',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: AppColors.textSecondary,
+                color: AppColors.of(context).textSecondary,
               ),
             ),
             const SizedBox(height: 20),
@@ -223,11 +223,11 @@ class _VoiceRecordingSheetState extends ConsumerState<VoiceRecordingSheet> {
             const SizedBox(height: 12),
             Text(
               _timeLabel,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
-                color: AppColors.textPrimary,
+                color: AppColors.of(context).textPrimary,
               ),
             ),
             if (_error != null) ...[

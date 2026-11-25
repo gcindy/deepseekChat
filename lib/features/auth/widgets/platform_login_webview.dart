@@ -89,7 +89,7 @@ class _PlatformLoginWebViewState extends State<PlatformLoginWebView> {
     // Calling setBackgroundColor throws: UnimplementedError: opaque is not
     // implemented on macOS.
     if (defaultTargetPlatform != TargetPlatform.macOS) {
-      _controller.setBackgroundColor(Colors.white);
+      _controller.setBackgroundColor(AppColors.of(context).background);
     }
 
     _bootstrap();
@@ -349,9 +349,9 @@ class _PlatformLoginWebViewState extends State<PlatformLoginWebView> {
       children: [
         WebViewWidget(controller: _controller),
         if (_loading)
-          const ColoredBox(
-            color: Colors.white70,
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          ColoredBox(
+            color: AppColors.of(context).background.withValues(alpha: 0.72),
+            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
           ),
         if (_status != null)
           Positioned(
@@ -359,7 +359,7 @@ class _PlatformLoginWebViewState extends State<PlatformLoginWebView> {
             right: 12,
             bottom: 12,
             child: Material(
-              color: AppColors.surface,
+              color: AppColors.of(context).surface,
               elevation: 2,
               borderRadius: BorderRadius.circular(10),
               child: Padding(
@@ -378,9 +378,9 @@ class _PlatformLoginWebViewState extends State<PlatformLoginWebView> {
                     Expanded(
                       child: Text(
                         _status!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.textSecondary,
+                          color: AppColors.of(context).textSecondary,
                         ),
                       ),
                     ),

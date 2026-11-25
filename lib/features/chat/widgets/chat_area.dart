@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../providers/chat_provider.dart';
+import '../screens/appearance_screen.dart';
 import '../screens/settings_screen.dart';
 import 'chat_empty_state.dart';
 import 'chat_input_bar.dart';
@@ -37,7 +38,7 @@ class ChatArea extends ConsumerWidget {
     }
 
     return ColoredBox(
-      color: AppColors.background,
+      color: AppColors.of(context).background,
       child: Column(
         children: [
           AppBar(
@@ -71,17 +72,41 @@ class ChatArea extends ConsumerWidget {
                   icon: const Icon(Icons.call_split_rounded),
                 ),
               if (showSettingsButton)
-                IconButton(
+                PopupMenuButton<String>(
                   tooltip: '设置',
-                  onPressed: () {
-                    dismissKeyboard();
+                  icon: const Icon(Icons.settings_outlined),
+                  onOpened: dismissKeyboard,
+                  onSelected: (value) {
+                    final page = switch (value) {
+                      'appearance' => const AppearanceScreen(),
+                      'api' => const SettingsScreen(),
+                      _ => null,
+                    };
+                    if (page == null) return;
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SettingsScreen(),
-                      ),
+                      MaterialPageRoute<void>(builder: (_) => page),
                     );
                   },
-                  icon: const Icon(Icons.settings_outlined),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'appearance',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.palette_outlined, size: 20),
+                        title: Text('外观'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'api',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.vpn_key_outlined, size: 20),
+                        title: Text('API 设置'),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -105,7 +130,7 @@ class ChatArea extends ConsumerWidget {
                 icon: const Icon(Icons.stop_circle_outlined, size: 18),
                 label: const Text('停止生成'),
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
+                  foregroundColor: AppColors.of(context).textSecondary,
                 ),
               ),
             ),

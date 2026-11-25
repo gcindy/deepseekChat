@@ -32,10 +32,10 @@ class BranchNavigator extends StatelessWidget {
         ),
         Text(
           '${index + 1} / $total',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
+            color: AppColors.of(context).textSecondary,
           ),
         ),
         _NavIcon(
@@ -71,8 +71,8 @@ class _NavIcon extends StatelessWidget {
         icon,
         size: 18,
         color: onPressed == null
-            ? AppColors.border
-            : AppColors.textSecondary,
+            ? AppColors.of(context).border
+            : AppColors.of(context).textSecondary,
       ),
     );
   }

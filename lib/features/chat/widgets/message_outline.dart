@@ -26,7 +26,7 @@ class MessageOutline extends ConsumerWidget {
     return Material(
       elevation: 2,
       shadowColor: Colors.black26,
-      color: AppColors.surface.withValues(alpha: 0.94),
+      color: AppColors.of(context).surface.withValues(alpha: 0.94),
       borderRadius: BorderRadius.circular(12),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
@@ -91,7 +91,7 @@ class _OutlineTileState extends State<_OutlineTile> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Material(
-        color: _hovered ? AppColors.hover : Colors.transparent,
+        color: _hovered ? AppColors.of(context).hover : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: widget.onTap,
@@ -106,10 +106,10 @@ class _OutlineTileState extends State<_OutlineTile> {
                 fontSize: 12.5,
                 height: 1.25,
                 color: widget.excluded
-                    ? AppColors.textSecondary
+                    ? AppColors.of(context).textSecondary
                     : (_hovered
                         ? AppColors.primary
-                        : AppColors.textSecondary),
+                        : AppColors.of(context).textSecondary),
                 decoration: widget.excluded
                     ? TextDecoration.lineThrough
                     : TextDecoration.none,

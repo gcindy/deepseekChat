@@ -44,7 +44,7 @@ class TtsSpeakButton extends ConsumerWidget {
           : Icon(
               active ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
               size: 18,
-              color: active ? AppColors.primary : AppColors.textSecondary,
+              color: active ? AppColors.primary : AppColors.of(context).textSecondary,
             ),
     );
   }

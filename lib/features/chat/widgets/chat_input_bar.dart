@@ -273,15 +273,19 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: AppColors.of(context).surface,
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: focused ? AppColors.primary : AppColors.border,
+                color: focused ? AppColors.primary : AppColors.of(context).border,
                 width: focused ? 1.5 : 1,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: focused ? 0.08 : 0.05),
+                  color: Colors.black.withValues(
+                    alpha: AppColors.of(context).isDark
+                        ? (focused ? 0.45 : 0.28)
+                        : (focused ? 0.08 : 0.05),
+                  ),
                   blurRadius: focused ? 20 : 16,
                   offset: const Offset(0, 6),
                 ),
@@ -358,10 +362,10 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                           buttonItems: items,
                         );
                       },
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: '给 DeepSeekChat 发送消息',
                         hintStyle: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: AppColors.of(context).textSecondary,
                           fontSize: 15,
                         ),
                         border: InputBorder.none,
@@ -371,10 +375,10 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                           vertical: 6,
                         ),
                       ),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         height: 1.45,
-                        color: AppColors.textPrimary,
+                        color: AppColors.of(context).textPrimary,
                       ),
                     ),
                   ),
@@ -386,9 +390,9 @@ class _ChatInputBarState extends ConsumerState<ChatInputBar> {
                         padding: const EdgeInsets.only(left: 4, bottom: 6),
                         child: Text(
                           costEstimate.shortLabel,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            color: AppColors.of(context).textSecondary,
                           ),
                         ),
                       ),
@@ -500,10 +504,10 @@ class _ToggleCapsule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = active ? activeColor : AppColors.textSecondary;
+    final fg = active ? activeColor : AppColors.of(context).textSecondary;
     final bg = active
         ? activeColor.withValues(alpha: 0.16)
-        : AppColors.inputFill;
+        : AppColors.of(context).inputFill;
     final borderColor = active
         ? activeColor.withValues(alpha: 0.45)
         : Colors.transparent;
@@ -561,7 +565,7 @@ class _RoundIconButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: filled ? AppColors.primary : AppColors.inputFill,
+        color: filled ? AppColors.primary : AppColors.of(context).inputFill,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -574,7 +578,7 @@ class _RoundIconButton extends StatelessWidget {
               size: 18,
               color: filled
                   ? Colors.white
-                  : (enabled ? AppColors.textPrimary : AppColors.textSecondary),
+                  : (enabled ? AppColors.of(context).textPrimary : AppColors.of(context).textSecondary),
             ),
           ),
         ),

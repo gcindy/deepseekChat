@@ -42,7 +42,7 @@ class SummaryBubble extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFFF0F4FF),
+          color: AppColors.of(context).summaryTint,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.primary.withValues(alpha: 0.22)),
         ),
@@ -86,7 +86,7 @@ class SummaryBubble extends ConsumerWidget {
                           ? Icons.unfold_less_rounded
                           : Icons.unfold_more_rounded,
                       size: 18,
-                      color: AppColors.textSecondary,
+                      color: AppColors.of(context).textSecondary,
                     ),
                     onPressed: () => ref
                         .read(chatProvider.notifier)
@@ -96,7 +96,11 @@ class SummaryBubble extends ConsumerWidget {
                     IconButton(
                       tooltip: '重新生成摘要',
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.refresh_rounded, size: 18, color: AppColors.textSecondary),
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AppColors.of(context).textSecondary,
+                      ),
                       onPressed: () async {
                         final result = await ref
                             .read(chatProvider.notifier)
@@ -110,7 +114,11 @@ class SummaryBubble extends ConsumerWidget {
                     IconButton(
                       tooltip: '解除压缩',
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.expand_rounded, size: 18, color: AppColors.textSecondary),
+                      icon: Icon(
+                        Icons.expand_rounded,
+                        size: 18,
+                        color: AppColors.of(context).textSecondary,
+                      ),
                       onPressed: () => ref
                           .read(chatProvider.notifier)
                           .decompressSummary(message.id),
@@ -125,7 +133,7 @@ class SummaryBubble extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary.withValues(alpha: 0.9),
+                    color: AppColors.of(context).textSecondary.withValues(alpha: 0.9),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -162,16 +170,32 @@ class _CoveredPreview extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.7),
+        color: AppColors.of(context).summaryPreviewFill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.of(context).textSecondary,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(text, maxLines: 6, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.textPrimary)),
+          Text(
+            text,
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: AppColors.of(context).textPrimary,
+            ),
+          ),
         ],
       ),
     );

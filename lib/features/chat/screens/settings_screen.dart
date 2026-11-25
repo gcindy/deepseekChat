@@ -63,8 +63,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final balanceAsync = ref.watch(balanceProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('设置')),
+      backgroundColor: AppColors.of(context).background,
+      appBar: AppBar(title: const Text('API 设置')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -106,7 +106,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 value: settings.safetyCheckEnabled,
                 onChanged: (v) => ref.read(settingsProvider.notifier).setSafetyCheckEnabled(v),
               ),
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.of(context).border),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('用户元数据'),
@@ -132,7 +132,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: TextButton(onPressed: _saveLocation, child: const Text('保存地区')),
                 ),
               ],
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.of(context).border),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('消耗预估'),
@@ -160,9 +160,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onRetry: () => ref.read(balanceProvider.notifier).refresh(),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             '费用按官方 Flash 价表估算（含峰时 / 缓存命中差异）。服务端联网搜索不再按次计费，主要成本来自上下文 token。',
-            style: TextStyle(fontSize: 12, height: 1.45, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 12, height: 1.45, color: AppColors.of(context).textSecondary),
           ),
         ],
       ),
@@ -175,7 +175,14 @@ class _SectionLabel extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) {
-    return Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary));
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: AppColors.of(context).textSecondary,
+      ),
+    );
   }
 }
 
@@ -186,9 +193,9 @@ class _SettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.sidebarBg,
+        color: AppColors.of(context).sidebarBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -208,14 +215,17 @@ class _BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.sidebarBg,
+        color: AppColors.of(context).sidebarBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppColors.of(context).border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: !hasApiKey
-            ? const Text('请先配置 API Key 后再查询余额', style: TextStyle(color: AppColors.textSecondary, fontSize: 14))
+            ? Text(
+                '请先配置 API Key 后再查询余额',
+                style: TextStyle(color: AppColors.of(context).textSecondary, fontSize: 14),
+              )
             : balanceAsync.when(
                 loading: () => const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
@@ -224,24 +234,33 @@ class _BalanceCard extends StatelessWidget {
                 error: (error, _) => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(error.toString(), style: const TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+                    Text(
+                      error.toString(),
+                      style: TextStyle(color: AppColors.of(context).textSecondary, fontSize: 14),
+                    ),
                     const SizedBox(height: 8),
                     TextButton(onPressed: onRetry, child: const Text('重试')),
                   ],
                 ),
                 data: (balance) {
                   if (balance == null) {
-                    return const Text('暂无余额数据', style: TextStyle(color: AppColors.textSecondary, fontSize: 14));
+                    return Text(
+                      '暂无余额数据',
+                      style: TextStyle(color: AppColors.of(context).textSecondary, fontSize: 14),
+                    );
                   }
                   final info = balance.primary;
                   if (info == null) {
-                    return const Text('账户暂无额度信息', style: TextStyle(color: AppColors.textSecondary, fontSize: 14));
+                    return Text(
+                      '账户暂无额度信息',
+                      style: TextStyle(color: AppColors.of(context).textSecondary, fontSize: 14),
+                    );
                   }
                   final symbol = info.currency.toUpperCase() == 'CNY' ? '¥' : (info.currency.toUpperCase() == 'USD' ? '\$' : '${info.currency} ');
                   return Column(
                     children: [
                       _BalanceRow(label: '当前余额', value: '$symbol${info.totalBalance}', emphasize: true),
-                      const Divider(height: 20, color: AppColors.border),
+                      Divider(height: 20, color: AppColors.of(context).border),
                       _BalanceRow(label: '赠送额度', value: '$symbol${info.grantedBalance}'),
                       const SizedBox(height: 10),
                       _BalanceRow(label: '充值余额', value: '$symbol${info.toppedUpBalance}'),
@@ -276,7 +295,7 @@ class _BalanceRow extends StatelessWidget {
             style: TextStyle(
               fontSize: emphasize ? 15 : 14,
               fontWeight: emphasize ? FontWeight.w600 : FontWeight.w400,
-              color: AppColors.textPrimary,
+              color: AppColors.of(context).textPrimary,
             ),
           ),
         ),
@@ -285,7 +304,7 @@ class _BalanceRow extends StatelessWidget {
           style: TextStyle(
             fontSize: emphasize ? 18 : 14,
             fontWeight: emphasize ? FontWeight.w700 : FontWeight.w500,
-            color: valueColor ?? AppColors.textPrimary,
+            color: valueColor ?? AppColors.of(context).textPrimary,
           ),
         ),
       ],
