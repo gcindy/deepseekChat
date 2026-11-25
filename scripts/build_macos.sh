@@ -16,7 +16,7 @@
 #   WIPE=1                         打包后强制清空本机全部本地数据
 #   KEEP_DATA=1                    打包后完全不动本机本地数据
 #   CLEAR_SESSIONS=1               更新打包时只清会话，仍保留登录 / API Key
-#   SKIP_INSTALL_APPS=1            跳过更新 /Applications 中的 app
+#   INSTALL_APPS=1                 打包后覆盖更新 /Applications 中的 app（默认不安装）
 #
 # 显示名：
 #   - 本脚本打包产物：DeepSeekChat
@@ -28,7 +28,7 @@
 #
 # App 占用策略：
 #   - 打包时若 app 仍在运行：提示一句并继续（不强制退出）
-#   - 更新到「应用程序」时若仍在运行：弹框询问是否关闭；否 → 取消本次更新
+#   - INSTALL_APPS=1 且 app 仍在运行：弹框询问是否关闭；否 → 取消本次更新
 
 set -euo pipefail
 
@@ -578,8 +578,10 @@ main() {
   echo ""
   apply_macos_pack_data_policy
 
-  echo ""
-  install_macos_app_to_applications "$pack_app"
+  if [[ "${INSTALL_APPS:-0}" == "1" ]]; then
+    echo ""
+    install_macos_app_to_applications "$pack_app"
+  fi
 
   if [[ "$OPEN_OUT" -eq 1 ]]; then
     open "$OUTPUT_DIR"

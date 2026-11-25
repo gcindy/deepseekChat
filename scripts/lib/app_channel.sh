@@ -54,8 +54,32 @@ set_bundle_display_name() {
   fi
 }
 
+# 修改 Info.plist 后必须重新 ad-hoc 签名，否则 Gatekeeper / App Sandbox
+# 会因 “invalid Info.plist (plist or signature have been modified)” 直接闪退。
+resign_macos_app_adhoc() {
+  local app_path="$1"
+  local ents="${2:-}"
+  [[ -d "$app_path" ]] || return 1
+
+  if [[ -z "$ents" ]]; then
+    if [[ -n "${ROOT_DIR:-}" && -f "${ROOT_DIR}/macos/Runner/Release.entitlements" ]]; then
+      ents="${ROOT_DIR}/macos/Runner/Release.entitlements"
+    fi
+  fi
+
+  if [[ -n "$ents" && -f "$ents" ]]; then
+    codesign --force --deep --sign - --entitlements "$ents" "$app_path"
+  else
+    codesign --force --deep --sign - "$app_path"
+  fi
+}
+
 set_macos_app_display_name() {
   local app_path="$1"
   local name="${2:-$(app_display_name)}"
-  set_bundle_display_name "${app_path}/Contents/Info.plist" "$name"
+  set_bundle_display_name "${app_path}/Contents/Info.plist" "$name" || return 1
+  resign_macos_app_adhoc "$app_path" || {
+    echo "warn: 修改显示名后重新签名失败：${app_path}" >&2
+    return 1
+  }
 }

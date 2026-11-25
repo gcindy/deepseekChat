@@ -189,15 +189,10 @@ EOF
 # 将打包好的 .app 更新到 /Applications。
 # - 未运行：直接覆盖安装
 # - 正在运行：弹框；是 → 关闭后更新；否 → 取消本次更新
-# Env: SKIP_INSTALL_APPS=1 跳过安装到「应用程序」
+# 由 build_macos.sh 在 INSTALL_APPS=1 时调用（默认不安装）
 install_macos_app_to_applications() {
   local src_app="${1:-}"
   local dest="/Applications/${APP_NAME}.app"
-
-  if [[ "${SKIP_INSTALL_APPS:-0}" == "1" ]]; then
-    echo "==> SKIP_INSTALL_APPS=1：跳过更新「应用程序」"
-    return 0
-  fi
 
   [[ -n "$src_app" && -d "$src_app" ]] || {
     echo "warn: 无可用的 .app，跳过更新「应用程序」" >&2

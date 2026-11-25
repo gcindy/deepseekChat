@@ -19,7 +19,7 @@
 #   OPEN=1               打包完成后打开输出目录
 #   INNO_SETUP_ISCC=     Windows 下 Inno Setup 编译器路径（打 exe 安装包时）
 #   IOS_EXPORT_METHOD=   iOS 导出方式：app-store|ad-hoc|development|enterprise
-#   SKIP_INSTALL_APPS=1  macOS 打包后跳过更新 /Applications
+#   INSTALL_APPS=1       macOS 打包后覆盖更新 /Applications（默认不安装）
 #
 # 显示名：
 #   - 本脚本打包产物：DeepSeekChat
