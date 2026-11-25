@@ -735,7 +735,7 @@ class _SourcesBlock extends StatefulWidget {
 }
 
 class _SourcesBlockState extends State<_SourcesBlock> {
-  bool _expanded = true;
+  bool _expanded = false;
 
   Future<void> _copyUrl(BuildContext context, WebSource source) async {
     await Clipboard.setData(ClipboardData(text: source.url));
