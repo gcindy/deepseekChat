@@ -139,12 +139,107 @@ wipe_macos_app_data() {
   echo "==> 本地数据已清除"
 }
 
+macos_app_is_running() {
+  pgrep -xq "${APP_NAME}" 2>/dev/null
+}
+
 stop_macos_app() {
-  if pgrep -xq "${APP_NAME}" 2>/dev/null; then
+  if macos_app_is_running; then
     echo "==> 关闭正在运行的 ${APP_NAME}…"
     pkill -x "${APP_NAME}" || true
-    sleep 2
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      macos_app_is_running || return 0
+      sleep 0.5
+    done
+    # 温和退出未果时再强杀一次
+    pkill -9 -x "${APP_NAME}" 2>/dev/null || true
+    sleep 1
   fi
+}
+
+# 打包阶段：若 app 仍在运行，只提示一句，不强制退出、不中断打包。
+warn_if_macos_app_running_during_pack() {
+  if macos_app_is_running; then
+    echo "==> 提示：${APP_NAME} 正在运行，打包将继续（不强制退出）。"
+  fi
+}
+
+# 弹框询问是否关闭 app 以便更新到「应用程序」。
+# 返回 0 = 用户选「是」（关闭并更新）；1 = 用户选「否」（取消本次更新）。
+prompt_quit_macos_app_for_update() {
+  local answer
+  answer="$(osascript 2>/dev/null <<EOF
+try
+  set theAnswer to button returned of (display dialog ¬
+    "检测到 ${APP_NAME} 正在运行。" & return & ¬
+    "是否关闭 ${APP_NAME} 并更新到「应用程序」？" ¬
+    buttons {"否", "是"} default button "是" with icon caution ¬
+    with title "${APP_NAME} 更新")
+  return theAnswer
+on error
+  return "否"
+end try
+EOF
+)" || true
+
+  [[ "$(printf '%s' "$answer" | tr -d '\r')" == "是" ]]
+}
+
+# 将打包好的 .app 更新到 /Applications。
+# - 未运行：直接覆盖安装
+# - 正在运行：弹框；是 → 关闭后更新；否 → 取消本次更新
+# Env: SKIP_INSTALL_APPS=1 跳过安装到「应用程序」
+install_macos_app_to_applications() {
+  local src_app="${1:-}"
+  local dest="/Applications/${APP_NAME}.app"
+
+  if [[ "${SKIP_INSTALL_APPS:-0}" == "1" ]]; then
+    echo "==> SKIP_INSTALL_APPS=1：跳过更新「应用程序」"
+    return 0
+  fi
+
+  [[ -n "$src_app" && -d "$src_app" ]] || {
+    echo "warn: 无可用的 .app，跳过更新「应用程序」" >&2
+    return 0
+  }
+
+  if macos_app_is_running; then
+    if [[ ! -t 0 ]] && [[ "${FORCE_INSTALL_APPS:-0}" != "1" ]]; then
+      echo "==> 提示：${APP_NAME} 正在运行，且当前非交互环境，已跳过更新「应用程序」。请退出应用后手动拖入 /Applications。"
+      return 0
+    fi
+    if ! prompt_quit_macos_app_for_update; then
+      echo "==> 已取消本次更新。请手动退出 ${APP_NAME} 后，再将新版本拖入「应用程序」。"
+      return 0
+    fi
+    stop_macos_app
+  fi
+
+  echo "==> 更新到「应用程序」→ ${dest}"
+  if [[ -e "$dest" ]]; then
+    if command -v xattr >/dev/null 2>&1; then
+      xattr -cr "$dest" 2>/dev/null || true
+    fi
+    rm -rf "$dest" 2>/dev/null || true
+  fi
+
+  local tmp="${dest}.new.$$"
+  rm -rf "$tmp" 2>/dev/null || true
+  if ! cp -R "$src_app" "$tmp" 2>/dev/null; then
+    echo "warn: 复制到临时目录失败，跳过更新「应用程序」" >&2
+    rm -rf "$tmp" 2>/dev/null || true
+    return 0
+  fi
+  if ! mv "$tmp" "$dest" 2>/dev/null; then
+    echo "warn: 无法写入 ${dest}，跳过本次更新" >&2
+    rm -rf "$tmp" 2>/dev/null || true
+    return 0
+  fi
+  if command -v xattr >/dev/null 2>&1; then
+    xattr -cr "$dest" 2>/dev/null || true
+  fi
+  echo "==> 已更新：${dest}"
 }
 
 macos_pack_marker_exists() {
@@ -200,6 +295,7 @@ preserve_macos_credentials_only() {
 # - WIPE=1：强制全量清空
 # - KEEP_DATA=1：完全不动本地数据
 # - CLEAR_SESSIONS=1：更新时只清会话，仍保留登录 / API Key
+# - 若 app 仍在运行：只提示并跳过会改动本地数据的操作（不强制退出）
 apply_macos_pack_data_policy() {
   if [[ "${KEEP_DATA:-0}" == "1" ]]; then
     echo "==> KEEP_DATA=1：跳过本地数据处理"
@@ -207,7 +303,16 @@ apply_macos_pack_data_policy() {
     return 0
   fi
 
-  stop_macos_app
+  local need_mutate=0
+  if [[ "${WIPE:-0}" == "1" ]] || ! macos_pack_marker_exists || [[ "${CLEAR_SESSIONS:-0}" == "1" ]]; then
+    need_mutate=1
+  fi
+
+  if [[ "$need_mutate" -eq 1 ]] && macos_app_is_running; then
+    echo "==> 提示：${APP_NAME} 正在运行，跳过本地数据清理（不强制退出）。"
+    mark_macos_packaged
+    return 0
+  fi
 
   if [[ "${WIPE:-0}" == "1" ]] || ! macos_pack_marker_exists; then
     if [[ "${WIPE:-0}" == "1" ]]; then

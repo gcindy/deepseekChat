@@ -18,6 +18,11 @@
 #   OPEN=1               打包完成后打开输出目录
 #   INNO_SETUP_ISCC=     Windows 下 Inno Setup 编译器路径（打 exe 安装包时）
 #   IOS_EXPORT_METHOD=   iOS 导出方式：app-store|ad-hoc|development|enterprise
+#   SKIP_INSTALL_APPS=1  macOS 打包后跳过更新 /Applications
+#
+# macOS App 占用：
+#   - 打包中若 app 仍在运行：提示一句并继续（不强制退出）
+#   - 更新到「应用程序」时若仍在运行：弹框询问是否关闭；否 → 取消本次更新
 #
 # 产物格式：
 #   macOS    → app | pkg | dmg
@@ -52,7 +57,7 @@ need_cmd() {
 }
 
 usage() {
-  sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 detect_host_os() {

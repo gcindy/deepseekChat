@@ -16,10 +16,15 @@
 #   WIPE=1                         打包后强制清空本机全部本地数据
 #   KEEP_DATA=1                    打包后完全不动本机本地数据
 #   CLEAR_SESSIONS=1               更新打包时只清会话，仍保留登录 / API Key
+#   SKIP_INSTALL_APPS=1            跳过更新 /Applications 中的 app
 #
 # 本机数据策略（打包成功后）：
 #   - 每台机器第一次打包：清空全部本地数据（无登录 / 无 API Key / 无会话）
 #   - 之后更新覆盖打包：保留登录信息与 DeepSeek API Key（默认不动本地数据）
+#
+# App 占用策略：
+#   - 打包时若 app 仍在运行：提示一句并继续（不强制退出）
+#   - 更新到「应用程序」时若仍在运行：弹框询问是否关闭；否 → 取消本次更新
 
 set -euo pipefail
 
@@ -500,16 +505,37 @@ main() {
 
   [[ -d "$app_src" ]] || die "未找到产物：${app_src}"
 
+  warn_if_macos_app_running_during_pack
+
   mkdir -p "$OUTPUT_DIR"
-  rm -rf "$out_app"
+  local pack_app="$app_src"
   echo "==> 复制 .app → ${out_app}"
-  cp -R "$app_src" "$out_app"
+  # 若旧产物被占用导致覆盖失败：提示并忽略，后续用构建产物继续
+  if [[ -e "$out_app" ]]; then
+    if command -v xattr >/dev/null 2>&1; then
+      xattr -cr "$out_app" 2>/dev/null || true
+    fi
+    if ! rm -rf "$out_app" 2>/dev/null; then
+      echo "==> 提示：无法覆盖占用中的 ${out_app}，已忽略，改用构建产物继续。"
+    fi
+  fi
+  if [[ ! -e "$out_app" ]]; then
+    if cp -R "$app_src" "$out_app" 2>/dev/null; then
+      pack_app="$out_app"
+    else
+      echo "==> 提示：复制到 ${out_app} 失败（可能因应用占用），已忽略，改用构建产物继续。"
+      pack_app="$app_src"
+    fi
+  else
+    # 仍在占用，未能删除旧产物
+    pack_app="$app_src"
+  fi
 
   if [[ "$APP_ONLY" -eq 0 ]]; then
     echo "==> 生成 DMG → ${out_dmg}"
     local stage
     stage="$(mktemp -d "${TMPDIR:-/tmp}/${APP_NAME}-dmg.XXXXXX")"
-    cp -R "$out_app" "${stage}/${APP_NAME}.app"
+    cp -R "$pack_app" "${stage}/${APP_NAME}.app"
     ln -s /Applications "${stage}/Applications"
     hdiutil create \
       -volname "$APP_NAME" \
@@ -522,13 +548,20 @@ main() {
 
   echo ""
   echo "==> 打包完成"
-  echo "    .app: ${out_app}"
+  if [[ -d "$out_app" ]]; then
+    echo "    .app: ${out_app}"
+  else
+    echo "    .app: ${app_src}（dist 未覆盖成功）"
+  fi
   if [[ "$APP_ONLY" -eq 0 ]]; then
     echo "    .dmg: ${out_dmg}"
   fi
 
   echo ""
   apply_macos_pack_data_policy
+
+  echo ""
+  install_macos_app_to_applications "$pack_app"
 
   if [[ "$OPEN_OUT" -eq 1 ]]; then
     open "$OUTPUT_DIR"
