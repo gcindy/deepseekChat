@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/url_detect.dart';
+
 class ComposerState {
   const ComposerState({
     this.text = '',
@@ -37,11 +39,28 @@ class ComposerState {
 }
 
 class ComposerNotifier extends Notifier<ComposerState> {
+  /// After the user toggles「阅读链接」, skip auto sync until [clear].
+  bool _readUrlLocked = false;
+
   @override
   ComposerState build() => const ComposerState();
 
   void setText(String value) {
-    state = state.copyWith(text: value);
+    final hasUrl = textContainsHttpUrl(value);
+    if (_readUrlLocked) {
+      // Manual off + URL cleared → unlock so a later paste can auto-enable.
+      if (!hasUrl && !state.readUrlEnabled) {
+        _readUrlLocked = false;
+        state = state.copyWith(text: value, readUrlEnabled: false);
+        return;
+      }
+      state = state.copyWith(text: value);
+      return;
+    }
+    state = state.copyWith(
+      text: value,
+      readUrlEnabled: hasUrl,
+    );
   }
 
   void toggleDeepThink() {
@@ -53,10 +72,12 @@ class ComposerNotifier extends Notifier<ComposerState> {
   }
 
   void toggleReadUrl() {
+    _readUrlLocked = true;
     state = state.copyWith(readUrlEnabled: !state.readUrlEnabled);
   }
 
   void clear() {
+    _readUrlLocked = false;
     state = state.copyWith(text: '');
   }
 }
