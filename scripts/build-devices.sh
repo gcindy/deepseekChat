@@ -200,12 +200,18 @@ prompt_choice() {
     printf "    %d) %s\n" "$((i + 1))" "${options[$i]}"
   done
   while true; do
-    read -r -p "请选择 [1-${#options[@]}]: " choice
+    read -r -p "请选择 [1-${#options[@]}]，或 q 退出: " choice
+    case "$choice" in
+      q|Q)
+        echo "==> 已取消"
+        exit 0
+        ;;
+    esac
     if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#options[@]} )); then
       printf -v "$__out_var" '%s' "${options[$((choice - 1))]}"
       return 0
     fi
-    echo "无效选择，请输入 1-${#options[@]}。"
+    echo "无效选择，请输入 1-${#options[@]}，或 q 退出。"
   done
 }
 
