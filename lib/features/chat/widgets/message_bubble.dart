@@ -896,7 +896,7 @@ class _ReasoningBlock extends StatefulWidget {
 }
 
 class _ReasoningBlockState extends State<_ReasoningBlock> {
-  bool _expanded = true;
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
