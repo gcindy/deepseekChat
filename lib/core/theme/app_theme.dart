@@ -22,6 +22,8 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.summaryPreviewFill,
     required this.errorFill,
     required this.errorBorder,
+    required this.searchHighlight,
+    required this.searchHighlightActive,
   });
 
   final Brightness brightness;
@@ -48,6 +50,10 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color errorFill;
   final Color errorBorder;
 
+  /// In-message find highlight (inactive / active occurrence).
+  final Color searchHighlight;
+  final Color searchHighlightActive;
+
   bool get isDark => brightness == Brightness.dark;
 
   static const AppColors light = AppColors(
@@ -66,6 +72,8 @@ class AppColors extends ThemeExtension<AppColors> {
     summaryPreviewFill: Color(0xB3FFFFFF),
     errorFill: Color(0xFFFFF1F0),
     errorBorder: Color(0xFFFFCCC7),
+    searchHighlight: Color(0xFFFFF1A8),
+    searchHighlightActive: Color(0xFFFFC53D),
   );
 
   static const AppColors dark = AppColors(
@@ -84,6 +92,8 @@ class AppColors extends ThemeExtension<AppColors> {
     summaryPreviewFill: Color(0xFF22262F),
     errorFill: Color(0xFF2A1515),
     errorBorder: Color(0xFF5C2B2B),
+    searchHighlight: Color(0xFF5C4B14),
+    searchHighlightActive: Color(0xFFB8860B),
   );
 
   /// Theme-dependent tokens; registers a [Theme] dependency so the widget rebuilds.
@@ -109,6 +119,8 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? summaryPreviewFill,
     Color? errorFill,
     Color? errorBorder,
+    Color? searchHighlight,
+    Color? searchHighlightActive,
   }) {
     return AppColors(
       brightness: brightness ?? this.brightness,
@@ -126,6 +138,8 @@ class AppColors extends ThemeExtension<AppColors> {
       summaryPreviewFill: summaryPreviewFill ?? this.summaryPreviewFill,
       errorFill: errorFill ?? this.errorFill,
       errorBorder: errorBorder ?? this.errorBorder,
+      searchHighlight: searchHighlight ?? this.searchHighlight,
+      searchHighlightActive: searchHighlightActive ?? this.searchHighlightActive,
     );
   }
 

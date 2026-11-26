@@ -5,6 +5,8 @@ import '../../../core/theme/app_theme.dart';
 import '../models/chat_message.dart';
 import '../models/message_tree.dart';
 import '../providers/chat_provider.dart';
+import '../providers/message_search_provider.dart';
+import '../services/message_search.dart';
 import 'markdown_content.dart';
 
 Future<void> runContextCompress(
@@ -33,6 +35,12 @@ class SummaryBubble extends ConsumerWidget {
     final allMessages = ref.watch(
       chatProvider.select((s) => s.activeSession?.messages ?? const []),
     );
+    final search = ref.watch(messageSearchProvider);
+    final colors = AppColors.of(context);
+    final isActiveMessage = search.isActiveMessage(message.id);
+    final query = isActiveMessage ? search.query.trim() : '';
+    final contentHighlightActive = isActiveMessage &&
+        search.activeHit?.field == MessageSearchField.content;
     final covered = MessageTree.coveredMessages(allMessages, message);
     final beforeTokens = MessageTree.estimateTokens(covered);
     final afterTokens = MessageTree.estimateTokens([message]);
@@ -42,9 +50,14 @@ class SummaryBubble extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.of(context).summaryTint,
+          color: colors.summaryTint,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.primary.withValues(alpha: 0.22)),
+          border: Border.all(
+            color: isActiveMessage
+                ? colors.searchHighlightActive
+                : AppColors.primary.withValues(alpha: 0.22),
+            width: isActiveMessage ? 2 : 1,
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
@@ -74,7 +87,11 @@ class SummaryBubble extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              MarkdownContent(data: message.content),
+              MarkdownContent(
+                data: message.content,
+                highlightQuery: query.isEmpty ? null : query,
+                highlightActive: contentHighlightActive,
+              ),
               const SizedBox(height: 4),
               Wrap(
                 children: [

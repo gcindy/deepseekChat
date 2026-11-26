@@ -324,6 +324,45 @@ class ChatNotifier extends Notifier<ChatState> {
     state = state.copyWith(clearJumpToMessage: true);
   }
 
+  /// Switch session / branch so [messageId] is on the visible path, then scroll.
+  void revealAndJumpToMessage({
+    required String sessionId,
+    required String messageId,
+  }) {
+    if (state.isGenerating && state.activeSessionId != sessionId) {
+      _parkGeneration();
+    }
+
+    final sessionIndex = state.sessions.indexWhere((s) => s.id == sessionId);
+    if (sessionIndex < 0) return;
+    final session = state.sessions[sessionIndex];
+    final message = MessageTree.byId(session.messages, messageId);
+    if (message == null) return;
+
+    final leaf = MessageTree.deepestLeafId(session.messages, messageId);
+    final needsSessionSwitch = state.activeSessionId != sessionId;
+    final needsLeafSwitch = session.activeLeafId != leaf;
+
+    if (needsSessionSwitch || needsLeafSwitch) {
+      // Reveal-only: do not bump updatedAt (avoids reshuffling the sidebar).
+      final updated = session.copyWith(activeLeafId: leaf);
+      final sessions = [...state.sessions];
+      sessions[sessionIndex] = updated;
+      state = state.copyWith(
+        sessions: sessions,
+        activeSessionId: sessionId,
+        jumpToMessageId: messageId,
+      );
+      _persist(immediate: needsSessionSwitch || needsLeafSwitch);
+      if (needsSessionSwitch) {
+        unawaited(_tryResumeActiveStream());
+      }
+      return;
+    }
+
+    jumpToMessage(messageId);
+  }
+
   static List<ChatSession> _sortSessions(List<ChatSession> sessions) {
     final sorted = [...sessions];
     sorted.sort((a, b) {

@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../models/chat_message.dart';
 import '../models/message_tree.dart';
 import '../providers/chat_provider.dart';
+import '../providers/message_search_provider.dart';
 import 'message_bubble.dart';
 import 'message_outline.dart';
 
@@ -103,6 +104,9 @@ class _MessageListState extends ConsumerState<MessageList> {
     final allMessages = session?.messages ?? const <ChatMessage>[];
     final messages = session?.visibleMessages ?? const <ChatMessage>[];
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
+    final hasSearchHighlight = ref.watch(
+      messageSearchProvider.select((s) => s.hasHighlight),
+    );
 
     ref.listen<String?>(
       chatProvider.select((s) => s.jumpToMessageId),
@@ -117,7 +121,8 @@ class _MessageListState extends ConsumerState<MessageList> {
 
     if (fingerprint != _lastFingerprint) {
       _lastFingerprint = fingerprint;
-      if (_pendingJumpId == null) {
+      // Don't yank away from a search jump target.
+      if (_pendingJumpId == null && !hasSearchHighlight) {
         _scrollToBottom(animated: isGenerating || messages.length > 1);
       }
     }

@@ -8,7 +8,9 @@ import '../models/chat_message.dart';
 import '../models/token_usage.dart';
 import '../models/web_search.dart';
 import '../providers/chat_provider.dart';
+import '../providers/message_search_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/message_search.dart';
 import '../services/pricing.dart';
 import 'branch_navigator.dart';
 import 'markdown_content.dart';
@@ -107,6 +109,15 @@ class _UserBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isGenerating = ref.watch(chatProvider.select((s) => s.isGenerating));
     final excluded = message.excludedFromContext;
+    final search = ref.watch(messageSearchProvider);
+    final colors = AppColors.of(context);
+    final activeHit = search.activeHit;
+    final isActiveMessage = search.isActiveMessage(message.id);
+    final query =
+        isActiveMessage ? search.query.trim() : '';
+    final activeContentHit = isActiveMessage &&
+        activeHit != null &&
+        activeHit.field == MessageSearchField.content;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -138,12 +149,17 @@ class _UserBubble extends ConsumerWidget {
                         bottomLeft: Radius.circular(16),
                         bottomRight: Radius.circular(4),
                       ),
-                      border: excluded
+                      border: isActiveMessage
                           ? Border.all(
-                              color: AppColors.of(context).textSecondary
-                                  .withValues(alpha: 0.35),
+                              color: colors.searchHighlightActive,
+                              width: 2,
                             )
-                          : null,
+                          : excluded
+                              ? Border.all(
+                                  color: colors.textSecondary
+                                      .withValues(alpha: 0.35),
+                                )
+                              : null,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -165,17 +181,42 @@ class _UserBubble extends ConsumerWidget {
                             const SizedBox(height: 8),
                         ],
                         if (message.content.isNotEmpty)
-                          Text(
-                            message.content,
-                            style: TextStyle(
-                              fontSize: 15,
-                              height: 1.45,
-                              color: AppColors.of(context).textPrimary,
-                              decoration: excluded
-                                  ? TextDecoration.lineThrough
-                                  : TextDecoration.none,
-                              decorationColor: AppColors.of(context).textSecondary,
-                            ),
+                          Text.rich(
+                            query.isEmpty
+                                ? TextSpan(
+                                    text: message.content,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      height: 1.45,
+                                      color: colors.textPrimary,
+                                      decoration: excluded
+                                          ? TextDecoration.lineThrough
+                                          : TextDecoration.none,
+                                      decorationColor: colors.textSecondary,
+                                    ),
+                                  )
+                                : MessageSearch.highlightSpans(
+                                    text: message.content,
+                                    query: query,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      height: 1.45,
+                                      color: colors.textPrimary,
+                                      decoration: excluded
+                                          ? TextDecoration.lineThrough
+                                          : TextDecoration.none,
+                                      decorationColor: colors.textSecondary,
+                                    ),
+                                    highlightColor: colors.searchHighlight,
+                                    activeHighlightColor:
+                                        colors.searchHighlightActive,
+                                    activeStart: activeContentHit
+                                        ? activeHit.start
+                                        : null,
+                                    activeEnd: activeContentHit
+                                        ? activeHit.end
+                                        : null,
+                                  ),
                           ),
                       ],
                     ),
@@ -336,6 +377,17 @@ class _AssistantBubble extends ConsumerWidget {
     final isResuming =
         ref.watch(chatProvider.select((s) => s.isResuming));
     final excluded = message.excludedFromContext;
+    final search = ref.watch(messageSearchProvider);
+    final colors = AppColors.of(context);
+    final activeHit = search.activeHit;
+    final isActiveMessage = search.isActiveMessage(message.id);
+    final query = isActiveMessage ? search.query.trim() : '';
+    final forceExpandReasoning = isActiveMessage &&
+        activeHit != null &&
+        activeHit.field == MessageSearchField.reasoning;
+    final contentHighlightActive = isActiveMessage &&
+        activeHit != null &&
+        activeHit.field == MessageSearchField.content;
     final statusLabel = showCursor
         ? (activity?.label ??
             (isResuming ? '正在从断点续传…' : 'DeepSeek 正在输入…'))
@@ -347,134 +399,172 @@ class _AssistantBubble extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Opacity(
           opacity: excluded ? 0.55 : 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          child: DecoratedBox(
+            decoration: isActiveMessage
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: colors.searchHighlightActive,
+                      width: 2,
+                    ),
+                    color: colors.searchHighlight.withValues(alpha: 0.22),
+                  )
+                : const BoxDecoration(),
+            child: Padding(
+              padding: isActiveMessage
+                  ? const EdgeInsets.fromLTRB(10, 8, 10, 8)
+                  : EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    searching ? Icons.travel_explore_rounded : Icons.waves,
-                    size: 16,
-                    color: searching ? AppColors.webSearch : AppColors.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      statusLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                  Row(
+                    children: [
+                      Icon(
+                        searching
+                            ? Icons.travel_explore_rounded
+                            : Icons.waves,
+                        size: 16,
                         color: searching
                             ? AppColors.webSearch
-                            : AppColors.of(context).textSecondary,
+                            : AppColors.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: searching
+                                ? AppColors.webSearch
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (excluded) const _ExcludedBadge(),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (activity != null &&
+                      (showCursor || message.hasSources)) ...[
+                    _SearchActivityChip(activity: activity),
+                    const SizedBox(height: 10),
+                  ],
+                  if (hasReasoning) ...[
+                    _ReasoningBlock(
+                      text: message.reasoningContent!,
+                      highlightQuery: query.isEmpty ? null : query,
+                      forceExpanded: forceExpandReasoning,
+                      activeStart:
+                          forceExpandReasoning ? activeHit.start : null,
+                      activeEnd: forceExpandReasoning ? activeHit.end : null,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (message.content.isNotEmpty || showCursor)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Flexible(
+                          child: excluded
+                              ? DefaultTextStyle.merge(
+                                  style: TextStyle(
+                                    decoration: TextDecoration.lineThrough,
+                                    decorationColor: colors.textSecondary,
+                                  ),
+                                  child: MarkdownContent(
+                                    data: message.content,
+                                    highlightQuery:
+                                        query.isEmpty ? null : query,
+                                    highlightActive: contentHighlightActive,
+                                  ),
+                                )
+                              : MarkdownContent(
+                                  data: message.content,
+                                  highlightQuery:
+                                      query.isEmpty ? null : query,
+                                  highlightActive: contentHighlightActive,
+                                ),
+                        ),
+                        if (showCursor) const _TypingCaret(),
+                      ],
+                    )
+                  else if (!message.hasError)
+                    Text(
+                      '…',
+                      style: TextStyle(color: colors.textSecondary),
+                    ),
+                  if (message.hasSources) ...[
+                    const SizedBox(height: 12),
+                    _SourcesBlock(sources: message.sources),
+                  ],
+                  if (message.hasError) ...[
+                    const SizedBox(height: 10),
+                    _ErrorRetryBanner(
+                      message: message.errorMessage ?? '生成失败',
+                      onRetry: () => ref
+                          .read(chatProvider.notifier)
+                          .regenerateAssistant(message.id),
+                    ),
+                  ],
+                  if (!showCursor &&
+                      message.usage != null &&
+                      ref.watch(
+                        settingsProvider.select((s) => s.showCostEstimate),
+                      )) ...[
+                    const SizedBox(height: 8),
+                    _UsageFooter(usage: message.usage!),
+                  ],
+                  if (!showCursor && !message.hasError) ...[
+                    const SizedBox(height: 6),
+                    _AssistantActions(
+                      messageId: message.id,
+                      text: message.content,
+                      showRegenerate: showRegenerate && !isGenerating,
+                      branchIndex: branchIndex,
+                      branchTotal: branchTotal,
+                      canFork: canFork && !isGenerating,
+                      excluded: excluded,
+                      canMutateContext: !isGenerating,
+                      onRegenerate: () => ref
+                          .read(chatProvider.notifier)
+                          .regenerateAssistant(message.id),
+                      onPreviousBranch: isGenerating || branchIndex <= 0
+                          ? null
+                          : () => ref
+                              .read(chatProvider.notifier)
+                              .switchBranch(message.id, -1),
+                      onNextBranch: isGenerating ||
+                              branchIndex >= branchTotal - 1
+                          ? null
+                          : () => ref
+                              .read(chatProvider.notifier)
+                              .switchBranch(message.id, 1),
+                      onFork: () {
+                        final id = ref
+                            .read(chatProvider.notifier)
+                            .forkSession(fromMessageId: message.id);
+                        if (id == null || !context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('已创建分支对话'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                      },
+                      onToggleExclude: () => ref
+                          .read(chatProvider.notifier)
+                          .toggleMessageExcluded(message.id),
+                      onDelete: () => confirmDeleteMessage(
+                        context,
+                        ref,
+                        messageId: message.id,
                       ),
                     ),
-                  ),
-                  if (excluded) const _ExcludedBadge(),
+                  ],
                 ],
               ),
-              const SizedBox(height: 8),
-              if (activity != null &&
-                  (showCursor || message.hasSources)) ...[
-                _SearchActivityChip(activity: activity),
-                const SizedBox(height: 10),
-              ],
-              if (hasReasoning) ...[
-                _ReasoningBlock(text: message.reasoningContent!),
-                const SizedBox(height: 10),
-              ],
-              if (message.content.isNotEmpty || showCursor)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      child: excluded
-                          ? DefaultTextStyle.merge(
-                              style: TextStyle(
-                                decoration: TextDecoration.lineThrough,
-                                decorationColor: AppColors.of(context).textSecondary,
-                              ),
-                              child: MarkdownContent(data: message.content),
-                            )
-                          : MarkdownContent(data: message.content),
-                    ),
-                    if (showCursor) const _TypingCaret(),
-                  ],
-                )
-              else if (!message.hasError)
-                Text(
-                  '…',
-                  style: TextStyle(color: AppColors.of(context).textSecondary),
-                ),
-              if (message.hasSources) ...[
-                const SizedBox(height: 12),
-                _SourcesBlock(sources: message.sources),
-              ],
-              if (message.hasError) ...[
-                const SizedBox(height: 10),
-                _ErrorRetryBanner(
-                  message: message.errorMessage ?? '生成失败',
-                  onRetry: () => ref
-                      .read(chatProvider.notifier)
-                      .regenerateAssistant(message.id),
-                ),
-              ],
-              if (!showCursor &&
-                  message.usage != null &&
-                  ref.watch(
-                    settingsProvider.select((s) => s.showCostEstimate),
-                  )) ...[
-                const SizedBox(height: 8),
-                _UsageFooter(usage: message.usage!),
-              ],
-              if (!showCursor && !message.hasError) ...[
-                const SizedBox(height: 6),
-                _AssistantActions(
-                  messageId: message.id,
-                  text: message.content,
-                  showRegenerate: showRegenerate && !isGenerating,
-                  branchIndex: branchIndex,
-                  branchTotal: branchTotal,
-                  canFork: canFork && !isGenerating,
-                  excluded: excluded,
-                  canMutateContext: !isGenerating,
-                  onRegenerate: () => ref
-                      .read(chatProvider.notifier)
-                      .regenerateAssistant(message.id),
-                  onPreviousBranch: isGenerating || branchIndex <= 0
-                      ? null
-                      : () => ref
-                          .read(chatProvider.notifier)
-                          .switchBranch(message.id, -1),
-                  onNextBranch: isGenerating ||
-                          branchIndex >= branchTotal - 1
-                      ? null
-                      : () => ref
-                          .read(chatProvider.notifier)
-                          .switchBranch(message.id, 1),
-                  onFork: () {
-                    final id = ref
-                        .read(chatProvider.notifier)
-                        .forkSession(fromMessageId: message.id);
-                    if (id == null || !context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('已创建分支对话'),
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
-                  },
-                  onToggleExclude: () => ref
-                      .read(chatProvider.notifier)
-                      .toggleMessageExcluded(message.id),
-                  onDelete: () => confirmDeleteMessage(
-                    context,
-                    ref,
-                    messageId: message.id,
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -887,9 +977,19 @@ class _SourcesBlockState extends State<_SourcesBlock> {
 }
 
 class _ReasoningBlock extends StatefulWidget {
-  const _ReasoningBlock({required this.text});
+  const _ReasoningBlock({
+    required this.text,
+    this.highlightQuery,
+    this.forceExpanded = false,
+    this.activeStart,
+    this.activeEnd,
+  });
 
   final String text;
+  final String? highlightQuery;
+  final bool forceExpanded;
+  final int? activeStart;
+  final int? activeEnd;
 
   @override
   State<_ReasoningBlock> createState() => _ReasoningBlockState();
@@ -899,12 +999,34 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
   bool _expanded = false;
 
   @override
+  void initState() {
+    super.initState();
+    _expanded = widget.forceExpanded;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReasoningBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.forceExpanded && !oldWidget.forceExpanded) {
+      _expanded = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final query = widget.highlightQuery?.trim() ?? '';
+    final bodyStyle = TextStyle(
+      fontSize: 13,
+      height: 1.5,
+      color: colors.textSecondary,
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.of(context).sidebarBg,
+        color: colors.sidebarBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.of(context).border),
+        border: Border.all(color: colors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -935,7 +1057,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
                   Icon(
                     _expanded ? Icons.expand_less : Icons.expand_more,
                     size: 18,
-                    color: AppColors.of(context).textSecondary,
+                    color: colors.textSecondary,
                   ),
                 ],
               ),
@@ -944,13 +1066,18 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
           if (_expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text(
-                widget.text,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
-                  color: AppColors.of(context).textSecondary,
-                ),
+              child: Text.rich(
+                query.isEmpty
+                    ? TextSpan(text: widget.text, style: bodyStyle)
+                    : MessageSearch.highlightSpans(
+                        text: widget.text,
+                        query: query,
+                        style: bodyStyle,
+                        highlightColor: colors.searchHighlight,
+                        activeHighlightColor: colors.searchHighlightActive,
+                        activeStart: widget.activeStart,
+                        activeEnd: widget.activeEnd,
+                      ),
               ),
             ),
         ],

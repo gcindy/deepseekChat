@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../sidebar/widgets/sidebar.dart';
 import '../providers/chat_provider.dart';
+import '../providers/message_search_provider.dart';
 import '../widgets/chat_area.dart';
 
 /// Responsive shell:
@@ -40,6 +41,15 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   void _createNewSession() {
     ref.read(chatProvider.notifier).createSession();
+  }
+
+  void _openChatHistorySearch() {
+    if (_sidebarCollapsed) {
+      setState(() => _sidebarCollapsed = false);
+    }
+    // Mobile / narrow layout: open the history drawer first.
+    _scaffoldKey.currentState?.openDrawer();
+    ref.read(messageSearchProvider.notifier).open();
   }
 
   @override
@@ -105,6 +115,10 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             _createNewSession,
         const SingleActivator(LogicalKeyboardKey.keyN, control: true):
             _createNewSession,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+            _openChatHistorySearch,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            _openChatHistorySearch,
       },
       child: Focus(autofocus: true, child: shell),
     );

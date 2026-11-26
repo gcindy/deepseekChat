@@ -18,19 +18,29 @@ class MarkdownContent extends StatelessWidget {
     required this.data,
     /// Prefer false under a parent [SelectionArea] so multi-block drag-select works.
     this.selectable = false,
+    this.highlightQuery,
+    this.highlightActive = false,
   });
 
   final String data;
   final bool selectable;
 
+  /// When set, keyword occurrences are painted with a find highlight.
+  final String? highlightQuery;
+
+  /// Stronger highlight while this block owns the current find hit.
+  final bool highlightActive;
+
+  static final List<md.BlockSyntax> _blockSyntaxes = <md.BlockSyntax>[
+    const md.FencedCodeBlockSyntax(),
+    const _CopyableTableSyntax(),
+    const md.UnorderedListWithCheckboxSyntax(),
+    const md.OrderedListWithCheckboxSyntax(),
+    const md.FootnoteDefSyntax(),
+  ];
+
   static final md.ExtensionSet _extensionSet = md.ExtensionSet(
-    <md.BlockSyntax>[
-      const md.FencedCodeBlockSyntax(),
-      const _CopyableTableSyntax(),
-      const md.UnorderedListWithCheckboxSyntax(),
-      const md.OrderedListWithCheckboxSyntax(),
-      const md.FootnoteDefSyntax(),
-    ],
+    _blockSyntaxes,
     md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
   );
 
@@ -39,6 +49,18 @@ class MarkdownContent extends StatelessWidget {
     if (data.trim().isEmpty) {
       return const SizedBox.shrink();
     }
+
+    final colors = AppColors.of(context);
+    final needle = highlightQuery?.trim() ?? '';
+    final extensionSet = needle.isEmpty
+        ? _extensionSet
+        : md.ExtensionSet(
+            _blockSyntaxes,
+            <md.InlineSyntax>[
+              _SearchHighlightSyntax(needle),
+              ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+            ],
+          );
 
     final sheet = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: TextStyle(
@@ -133,11 +155,46 @@ class MarkdownContent extends StatelessWidget {
       selectable: selectable,
       styleSheet: sheet,
       softLineBreak: true,
-      extensionSet: _extensionSet,
+      extensionSet: extensionSet,
       builders: {
         'code': _HighlightCodeBuilder(),
         'md_table': _CopyableTableBuilder(),
+        if (needle.isNotEmpty)
+          'search_hl': _SearchHighlightBuilder(
+            color: highlightActive
+                ? colors.searchHighlightActive
+                : colors.searchHighlight,
+          ),
       },
+    );
+  }
+}
+
+/// Case-insensitive keyword match for in-message find.
+class _SearchHighlightSyntax extends md.InlineSyntax {
+  _SearchHighlightSyntax(String query)
+      : super('(?i)(?:${RegExp.escape(query)})');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('search_hl', match[0]!));
+    return true;
+  }
+}
+
+class _SearchHighlightBuilder extends MarkdownElementBuilder {
+  _SearchHighlightBuilder({required this.color});
+
+  final Color color;
+
+  @override
+  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+    return Text(
+      element.textContent,
+      style: (preferredStyle ?? const TextStyle()).copyWith(
+        backgroundColor: color,
+        fontWeight: FontWeight.w600,
+      ),
     );
   }
 }

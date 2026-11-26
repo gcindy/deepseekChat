@@ -9,8 +9,10 @@ import '../../auth/widgets/account_pill.dart';
 import '../../chat/models/chat_group.dart';
 import '../../chat/models/chat_session.dart';
 import '../../chat/providers/chat_provider.dart';
+import '../../chat/providers/message_search_provider.dart';
 import '../../chat/providers/settings_provider.dart';
 import '../../chat/services/session_share.dart';
+import 'chat_history_search_panel.dart';
 
 /// Conversation history panel used both as Drawer (mobile) and fixed rail (desktop).
 class Sidebar extends ConsumerWidget {
@@ -27,18 +29,29 @@ class Sidebar extends ConsumerWidget {
   final VoidCallback? onToggleCollapse;
   final VoidCallback? onSessionSelected;
 
+  void _openSearch(WidgetRef ref) {
+    if (collapsed) {
+      onToggleCollapse?.call();
+    }
+    ref.read(messageSearchProvider.notifier).open();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chatState = ref.watch(chatProvider);
     final sortMode = ref.watch(
       settingsProvider.select((s) => s.sessionSortMode),
     );
+    final searchOpen =
+        ref.watch(messageSearchProvider.select((s) => s.isOpen));
     final sessions = chatState.sessions;
     final groups = chatState.groups;
     final ungrouped = chatState.ungroupedSessions;
+    // Keep expanded width while searching even if collapse was requested mid-flight.
+    final effectivelyCollapsed = collapsed && !searchOpen;
     final width = isDrawer
         ? null
-        : (collapsed
+        : (effectivelyCollapsed
               ? AppConstants.sidebarCollapsedWidth
               : AppConstants.sidebarWidth);
 
@@ -52,63 +65,78 @@ class Sidebar extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  collapsed ? 8 : 16,
-                  12,
-                  collapsed ? 8 : 12,
-                  8,
+              if (!searchOpen)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    effectivelyCollapsed ? 8 : 16,
+                    12,
+                    effectivelyCollapsed ? 8 : 12,
+                    8,
+                  ),
+                  child: effectivelyCollapsed
+                      ? const Center(child: AppLogo(size: 22))
+                      : Row(
+                          children: [
+                            const AppLogo(size: 22),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                AppConstants.appName,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.of(context).textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (isDrawer)
+                              IconButton(
+                                tooltip: '关闭',
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                                icon: const Icon(Icons.close, size: 20),
+                              )
+                            else if (onToggleCollapse != null)
+                              IconButton(
+                                tooltip: '折叠菜单',
+                                onPressed: onToggleCollapse,
+                                icon: const Icon(
+                                  Icons.keyboard_double_arrow_left,
+                                  size: 20,
+                                ),
+                              ),
+                          ],
+                        ),
                 ),
-                child: collapsed
-                    ? const Center(child: AppLogo(size: 22))
-                    : Row(
-                        children: [
-                          const AppLogo(size: 22),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              AppConstants.appName,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.of(context).textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (isDrawer)
-                            IconButton(
-                              tooltip: '关闭',
-                              onPressed: () => Navigator.of(context).maybePop(),
-                              icon: const Icon(Icons.close, size: 20),
-                            )
-                          else if (onToggleCollapse != null)
-                            IconButton(
-                              tooltip: '折叠菜单',
-                              onPressed: onToggleCollapse,
-                              icon: const Icon(
-                                Icons.keyboard_double_arrow_left,
-                                size: 20,
-                              ),
-                            ),
-                        ],
+              if (!searchOpen)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    effectivelyCollapsed ? 8 : 12,
+                    4,
+                    effectivelyCollapsed ? 8 : 12,
+                    8,
+                  ),
+                  child: Column(
+                    children: [
+                      _NewChatButton(
+                        collapsed: effectivelyCollapsed,
+                        onPressed: () {
+                          ref
+                              .read(messageSearchProvider.notifier)
+                              .clearHighlight();
+                          ref.read(chatProvider.notifier).createSession();
+                          onSessionSelected?.call();
+                        },
                       ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  collapsed ? 8 : 12,
-                  4,
-                  collapsed ? 8 : 12,
-                  8,
+                      const SizedBox(height: 8),
+                      _SearchChatsButton(
+                        collapsed: effectivelyCollapsed,
+                        onPressed: () => _openSearch(ref),
+                      ),
+                    ],
+                  ),
                 ),
-                child: _NewChatButton(
-                  collapsed: collapsed,
-                  onPressed: () {
-                    ref.read(chatProvider.notifier).createSession();
-                    onSessionSelected?.call();
-                  },
-                ),
-              ),
-              if (!collapsed)
+              if (!searchOpen && !effectivelyCollapsed)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   child: Row(
@@ -131,9 +159,13 @@ class Sidebar extends ConsumerWidget {
                   ),
                 ),
               Expanded(
-                child: sessions.isEmpty && groups.isEmpty
+                child: searchOpen && !effectivelyCollapsed
+                    ? ChatHistorySearchPanel(
+                        onResultSelected: onSessionSelected,
+                      )
+                    : sessions.isEmpty && groups.isEmpty
                     ? Center(
-                        child: collapsed
+                        child: effectivelyCollapsed
                             ? const SizedBox.shrink()
                             : Text(
                                 '暂无会话',
@@ -147,9 +179,9 @@ class Sidebar extends ConsumerWidget {
                           if (groups.isNotEmpty)
                             SliverPadding(
                               padding: EdgeInsets.fromLTRB(
-                                collapsed ? 6 : 8,
+                                effectivelyCollapsed ? 6 : 8,
                                 0,
-                                collapsed ? 6 : 8,
+                                effectivelyCollapsed ? 6 : 8,
                                 0,
                               ),
                               sliver: SliverReorderableList(
@@ -172,8 +204,10 @@ class Sidebar extends ConsumerWidget {
                                     sessions: groupSessions,
                                     activeSessionId: chatState.activeSessionId,
                                     groups: groups,
-                                    collapsed: collapsed,
-                                    enableReorder: !collapsed && groups.length > 1,
+                                    collapsed: effectivelyCollapsed,
+                                    enableReorder:
+                                        !effectivelyCollapsed &&
+                                        groups.length > 1,
                                     onToggle: () {
                                       ref
                                           .read(chatProvider.notifier)
@@ -196,6 +230,9 @@ class Sidebar extends ConsumerWidget {
                                       group,
                                     ),
                                     onSelectSession: (session) {
+                                      ref
+                                          .read(messageSearchProvider.notifier)
+                                          .clearHighlight();
                                       ref
                                           .read(chatProvider.notifier)
                                           .selectSession(session.id);
@@ -240,14 +277,14 @@ class Sidebar extends ConsumerWidget {
                           if (ungrouped.isNotEmpty)
                             SliverPadding(
                               padding: EdgeInsets.fromLTRB(
-                                collapsed ? 6 : 8,
+                                effectivelyCollapsed ? 6 : 8,
                                 0,
-                                collapsed ? 6 : 8,
+                                effectivelyCollapsed ? 6 : 8,
                                 16,
                               ),
                               sliver: SliverList(
                                 delegate: SliverChildListDelegate([
-                                  if (!collapsed)
+                                  if (!effectivelyCollapsed)
                                     Padding(
                                       padding: EdgeInsets.fromLTRB(
                                         8,
@@ -268,7 +305,8 @@ class Sidebar extends ConsumerWidget {
                                     ),
                                   for (final section
                                       in sectionSessions(ungrouped, sortMode)) ...[
-                                    if (!collapsed && section.label.isNotEmpty)
+                                    if (!effectivelyCollapsed &&
+                                        section.label.isNotEmpty)
                                       Padding(
                                         padding: const EdgeInsets.fromLTRB(
                                           8,
@@ -292,9 +330,13 @@ class Sidebar extends ConsumerWidget {
                                         session: session,
                                         selected: session.id ==
                                             chatState.activeSessionId,
-                                        collapsed: collapsed,
+                                        collapsed: effectivelyCollapsed,
                                         groups: groups,
                                         onTap: () {
+                                          ref
+                                              .read(messageSearchProvider
+                                                  .notifier)
+                                              .clearHighlight();
                                           ref
                                               .read(chatProvider.notifier)
                                               .selectSession(session.id);
@@ -342,9 +384,14 @@ class Sidebar extends ConsumerWidget {
                         ],
                       ),
               ),
-              Divider(height: 1, color: AppColors.of(context).border),
-              AccountPill(collapsed: collapsed, closeDrawerFirst: isDrawer),
-              const SizedBox(height: 8),
+              if (!searchOpen) ...[
+                Divider(height: 1, color: AppColors.of(context).border),
+                AccountPill(
+                  collapsed: effectivelyCollapsed,
+                  closeDrawerFirst: isDrawer,
+                ),
+                const SizedBox(height: 8),
+              ],
             ],
           ),
         ),
@@ -721,14 +768,99 @@ class _NewChatButton extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(Icons.add, size: 18, color: AppColors.primary),
-                SizedBox(width: 8),
+                const Icon(Icons.add, size: 18, color: AppColors.primary),
+                const SizedBox(width: 8),
                 Text(
                   '开启新对话',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.of(context).textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchChatsButton extends StatelessWidget {
+  const _SearchChatsButton({
+    required this.onPressed,
+    this.collapsed = false,
+  });
+
+  final VoidCallback onPressed;
+  final bool collapsed;
+
+  static String get _label {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+        return '搜索聊天 (⌘K)';
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+        return '搜索聊天 (Ctrl+K)';
+      default:
+        return '搜索聊天';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final label = _label;
+
+    if (collapsed) {
+      return Tooltip(
+        message: label,
+        child: Material(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.border),
+              ),
+              child: Icon(Icons.search, size: 18, color: colors.textSecondary),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.search, size: 18, color: colors.textSecondary),
+                const SizedBox(width: 8),
+                Text(
+                  '搜索聊天',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
                   ),
                 ),
               ],
