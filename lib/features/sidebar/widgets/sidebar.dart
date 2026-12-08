@@ -49,187 +49,287 @@ class Sidebar extends ConsumerWidget {
     final ungrouped = chatState.ungroupedSessions;
     // Keep expanded width while searching even if collapse was requested mid-flight.
     final effectivelyCollapsed = collapsed && !searchOpen;
-    final width = isDrawer
-        ? null
-        : (effectivelyCollapsed
-              ? AppConstants.sidebarCollapsedWidth
-              : AppConstants.sidebarWidth);
 
-    return Material(
-      color: AppColors.of(context).sidebarBg,
-      child: SafeArea(
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeInOut,
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!searchOpen)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    effectivelyCollapsed ? 8 : 16,
-                    12,
-                    effectivelyCollapsed ? 8 : 12,
-                    8,
-                  ),
-                  child: effectivelyCollapsed
-                      ? const Center(child: AppLogo(size: 22))
-                      : Row(
-                          children: [
-                            const AppLogo(size: 22),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                AppConstants.appName,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.of(context).textPrimary,
-                                ),
-                              ),
+    Widget buildBody(bool chromeCollapsed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!searchOpen)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                chromeCollapsed ? 8 : 16,
+                12,
+                chromeCollapsed ? 8 : 12,
+                8,
+              ),
+              child: chromeCollapsed
+                  ? Center(
+                      child: Tooltip(
+                        message: '展开菜单',
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: onToggleCollapse,
+                            borderRadius: BorderRadius.circular(8),
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: AppLogo(size: 22),
                             ),
-                            if (isDrawer)
-                              IconButton(
-                                tooltip: '关闭',
-                                onPressed: () =>
-                                    Navigator.of(context).maybePop(),
-                                icon: const Icon(Icons.close, size: 20),
-                              )
-                            else if (onToggleCollapse != null)
-                              IconButton(
-                                tooltip: '折叠菜单',
-                                onPressed: onToggleCollapse,
-                                icon: const Icon(
-                                  Icons.keyboard_double_arrow_left,
-                                  size: 20,
-                                ),
-                              ),
-                          ],
-                        ),
-                ),
-              if (!searchOpen)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    effectivelyCollapsed ? 8 : 12,
-                    4,
-                    effectivelyCollapsed ? 8 : 12,
-                    8,
-                  ),
-                  child: Column(
-                    children: [
-                      _NewChatButton(
-                        collapsed: effectivelyCollapsed,
-                        onPressed: () {
-                          ref
-                              .read(messageSearchProvider.notifier)
-                              .clearHighlight();
-                          ref.read(chatProvider.notifier).createSession();
-                          onSessionSelected?.call();
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      _SearchChatsButton(
-                        collapsed: effectivelyCollapsed,
-                        onPressed: () => _openSearch(ref),
-                      ),
-                    ],
-                  ),
-                ),
-              if (!searchOpen && !effectivelyCollapsed)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _NewGroupButton(
-                          onPressed: () => _showCreateGroupDialog(context, ref),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _SessionSortButton(
-                        mode: sortMode,
-                        onChanged: (mode) {
-                          ref
-                              .read(settingsProvider.notifier)
-                              .setSessionSortMode(mode);
-                        },
-                      ),
-                    ],
+                    )
+                  : Row(
+                      children: [
+                        const AppLogo(size: 22),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            AppConstants.appName,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.of(context).textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (isDrawer)
+                          IconButton(
+                            tooltip: '关闭',
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            icon: const Icon(Icons.close, size: 20),
+                          )
+                        else if (onToggleCollapse != null)
+                          IconButton(
+                            tooltip: '折叠菜单',
+                            onPressed: onToggleCollapse,
+                            icon: const Icon(
+                              Icons.keyboard_double_arrow_left,
+                              size: 20,
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          if (!searchOpen)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                chromeCollapsed ? 8 : 12,
+                4,
+                chromeCollapsed ? 8 : 12,
+                8,
+              ),
+              child: Column(
+                children: [
+                  _NewChatButton(
+                    collapsed: chromeCollapsed,
+                    onPressed: () {
+                      ref.read(messageSearchProvider.notifier).clearHighlight();
+                      ref.read(chatProvider.notifier).createSession();
+                      onSessionSelected?.call();
+                    },
                   ),
-                ),
-              Expanded(
-                child: searchOpen && !effectivelyCollapsed
-                    ? ChatHistorySearchPanel(
-                        onResultSelected: onSessionSelected,
-                      )
-                    : sessions.isEmpty && groups.isEmpty
-                    ? Center(
-                        child: effectivelyCollapsed
-                            ? const SizedBox.shrink()
-                            : Text(
-                                '暂无会话',
-                                style: TextStyle(
-                                  color: AppColors.of(context).textSecondary,
-                                ),
-                              ),
-                      )
-                    : CustomScrollView(
-                        slivers: [
-                          if (groups.isNotEmpty)
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                effectivelyCollapsed ? 6 : 8,
-                                0,
-                                effectivelyCollapsed ? 6 : 8,
-                                0,
-                              ),
-                              sliver: SliverReorderableList(
-                                itemCount: groups.length,
-                                onReorderItem: (oldIndex, newIndex) {
+                  const SizedBox(height: 8),
+                  _SearchChatsButton(
+                    collapsed: chromeCollapsed,
+                    onPressed: () => _openSearch(ref),
+                  ),
+                ],
+              ),
+            ),
+          if (!searchOpen && !chromeCollapsed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _NewGroupButton(
+                      onPressed: () => _showCreateGroupDialog(context, ref),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SessionSortButton(
+                    mode: sortMode,
+                    onChanged: (mode) {
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setSessionSortMode(mode);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: searchOpen && !chromeCollapsed
+                ? ChatHistorySearchPanel(
+                    onResultSelected: onSessionSelected,
+                  )
+                : sessions.isEmpty && groups.isEmpty
+                ? Center(
+                    child: chromeCollapsed
+                        ? const SizedBox.shrink()
+                        : Text(
+                            '暂无会话',
+                            style: TextStyle(
+                              color: AppColors.of(context).textSecondary,
+                            ),
+                          ),
+                  )
+                : CustomScrollView(
+                    slivers: [
+                      if (groups.isNotEmpty)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            chromeCollapsed ? 6 : 8,
+                            0,
+                            chromeCollapsed ? 6 : 8,
+                            0,
+                          ),
+                          sliver: SliverReorderableList(
+                            itemCount: groups.length,
+                            onReorderItem: (oldIndex, newIndex) {
+                              ref
+                                  .read(chatProvider.notifier)
+                                  .reorderGroups(oldIndex, newIndex);
+                            },
+                            itemBuilder: (context, index) {
+                              final group = groups[index];
+                              final groupSessions = sortSessionsForDisplay(
+                                chatState.sessionsInGroup(group.id),
+                                sortMode,
+                              );
+                              return _GroupBlock(
+                                key: ValueKey(group.id),
+                                index: index,
+                                group: group,
+                                sessions: groupSessions,
+                                activeSessionId: chatState.activeSessionId,
+                                groups: groups,
+                                collapsed: chromeCollapsed,
+                                enableReorder:
+                                    !chromeCollapsed && groups.length > 1,
+                                onToggle: () {
                                   ref
                                       .read(chatProvider.notifier)
-                                      .reorderGroups(oldIndex, newIndex);
+                                      .toggleGroupExpanded(group.id);
                                 },
-                                itemBuilder: (context, index) {
-                                  final group = groups[index];
-                                  final groupSessions = sortSessionsForDisplay(
-                                    chatState.sessionsInGroup(group.id),
-                                    sortMode,
-                                  );
-                                  return _GroupBlock(
-                                    key: ValueKey(group.id),
-                                    index: index,
-                                    group: group,
-                                    sessions: groupSessions,
-                                    activeSessionId: chatState.activeSessionId,
+                                onNewChat: () {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .createSession(groupId: group.id);
+                                  onSessionSelected?.call();
+                                },
+                                onRename: () => _showRenameGroupDialog(
+                                  context,
+                                  ref,
+                                  group,
+                                ),
+                                onDelete: () =>
+                                    _confirmDeleteGroup(context, ref, group),
+                                onSelectSession: (session) {
+                                  ref
+                                      .read(messageSearchProvider.notifier)
+                                      .clearHighlight();
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .selectSession(session.id);
+                                  onSessionSelected?.call();
+                                },
+                                onPin: (session) {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .togglePinSession(session.id);
+                                },
+                                onRenameSession: (session) =>
+                                    _showRenameDialog(context, ref, session),
+                                onShare: (session) =>
+                                    SessionShare.copyTranscript(
+                                      context,
+                                      session,
+                                    ),
+                                onDeleteSession: (session) =>
+                                    _confirmDeleteSession(
+                                      context,
+                                      ref,
+                                      session,
+                                    ),
+                                onMoveToGroup: (session, groupId) {
+                                  ref
+                                      .read(chatProvider.notifier)
+                                      .moveSessionToGroup(
+                                        session.id,
+                                        groupId,
+                                      );
+                                },
+                                onCreateGroupAndMove: (session) =>
+                                    _showCreateGroupDialog(
+                                      context,
+                                      ref,
+                                      moveSessionId: session.id,
+                                    ),
+                              );
+                            },
+                          ),
+                        ),
+                      if (ungrouped.isNotEmpty)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            chromeCollapsed ? 6 : 8,
+                            0,
+                            chromeCollapsed ? 6 : 8,
+                            16,
+                          ),
+                          sliver: SliverList(
+                            delegate: SliverChildListDelegate([
+                              if (!chromeCollapsed)
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    8,
+                                    groups.isNotEmpty ? 12 : 4,
+                                    8,
+                                    4,
+                                  ),
+                                  child: Text(
+                                    '历史会话',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.of(
+                                        context,
+                                      ).textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              for (final section
+                                  in sectionSessions(ungrouped, sortMode)) ...[
+                                if (!chromeCollapsed &&
+                                    section.label.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      10,
+                                      8,
+                                      4,
+                                    ),
+                                    child: Text(
+                                      section.label,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.of(
+                                          context,
+                                        ).textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                for (final session in section.sessions)
+                                  _SessionTile(
+                                    session: session,
+                                    selected:
+                                        session.id == chatState.activeSessionId,
+                                    collapsed: chromeCollapsed,
                                     groups: groups,
-                                    collapsed: effectivelyCollapsed,
-                                    enableReorder:
-                                        !effectivelyCollapsed &&
-                                        groups.length > 1,
-                                    onToggle: () {
-                                      ref
-                                          .read(chatProvider.notifier)
-                                          .toggleGroupExpanded(group.id);
-                                    },
-                                    onNewChat: () {
-                                      ref
-                                          .read(chatProvider.notifier)
-                                          .createSession(groupId: group.id);
-                                      onSessionSelected?.call();
-                                    },
-                                    onRename: () => _showRenameGroupDialog(
-                                      context,
-                                      ref,
-                                      group,
-                                    ),
-                                    onDelete: () => _confirmDeleteGroup(
-                                      context,
-                                      ref,
-                                      group,
-                                    ),
-                                    onSelectSession: (session) {
+                                    onTap: () {
                                       ref
                                           .read(messageSearchProvider.notifier)
                                           .clearHighlight();
@@ -238,25 +338,26 @@ class Sidebar extends ConsumerWidget {
                                           .selectSession(session.id);
                                       onSessionSelected?.call();
                                     },
-                                    onPin: (session) {
+                                    onPin: () {
                                       ref
                                           .read(chatProvider.notifier)
                                           .togglePinSession(session.id);
                                     },
-                                    onRenameSession: (session) =>
-                                        _showRenameDialog(context, ref, session),
-                                    onShare: (session) =>
-                                        SessionShare.copyTranscript(
-                                          context,
-                                          session,
-                                        ),
-                                    onDeleteSession: (session) =>
-                                        _confirmDeleteSession(
-                                          context,
-                                          ref,
-                                          session,
-                                        ),
-                                    onMoveToGroup: (session, groupId) {
+                                    onRename: () => _showRenameDialog(
+                                      context,
+                                      ref,
+                                      session,
+                                    ),
+                                    onShare: () => SessionShare.copyTranscript(
+                                      context,
+                                      session,
+                                    ),
+                                    onDelete: () => _confirmDeleteSession(
+                                      context,
+                                      ref,
+                                      session,
+                                    ),
+                                    onMoveToGroup: (groupId) {
                                       ref
                                           .read(chatProvider.notifier)
                                           .moveSessionToGroup(
@@ -264,137 +365,41 @@ class Sidebar extends ConsumerWidget {
                                             groupId,
                                           );
                                     },
-                                    onCreateGroupAndMove: (session) =>
+                                    onCreateGroupAndMove: () =>
                                         _showCreateGroupDialog(
                                           context,
                                           ref,
                                           moveSessionId: session.id,
                                         ),
-                                  );
-                                },
-                              ),
-                            ),
-                          if (ungrouped.isNotEmpty)
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                effectivelyCollapsed ? 6 : 8,
-                                0,
-                                effectivelyCollapsed ? 6 : 8,
-                                16,
-                              ),
-                              sliver: SliverList(
-                                delegate: SliverChildListDelegate([
-                                  if (!effectivelyCollapsed)
-                                    Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        8,
-                                        groups.isNotEmpty ? 12 : 4,
-                                        8,
-                                        4,
-                                      ),
-                                      child: Text(
-                                        '历史会话',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.of(
-                                            context,
-                                          ).textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  for (final section
-                                      in sectionSessions(ungrouped, sortMode)) ...[
-                                    if (!effectivelyCollapsed &&
-                                        section.label.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          8,
-                                          10,
-                                          8,
-                                          4,
-                                        ),
-                                        child: Text(
-                                          section.label,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.of(
-                                              context,
-                                            ).textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    for (final session in section.sessions)
-                                      _SessionTile(
-                                        session: session,
-                                        selected: session.id ==
-                                            chatState.activeSessionId,
-                                        collapsed: effectivelyCollapsed,
-                                        groups: groups,
-                                        onTap: () {
-                                          ref
-                                              .read(messageSearchProvider
-                                                  .notifier)
-                                              .clearHighlight();
-                                          ref
-                                              .read(chatProvider.notifier)
-                                              .selectSession(session.id);
-                                          onSessionSelected?.call();
-                                        },
-                                        onPin: () {
-                                          ref
-                                              .read(chatProvider.notifier)
-                                              .togglePinSession(session.id);
-                                        },
-                                        onRename: () => _showRenameDialog(
-                                          context,
-                                          ref,
-                                          session,
-                                        ),
-                                        onShare: () =>
-                                            SessionShare.copyTranscript(
-                                              context,
-                                              session,
-                                            ),
-                                        onDelete: () => _confirmDeleteSession(
-                                          context,
-                                          ref,
-                                          session,
-                                        ),
-                                        onMoveToGroup: (groupId) {
-                                          ref
-                                              .read(chatProvider.notifier)
-                                              .moveSessionToGroup(
-                                                session.id,
-                                                groupId,
-                                              );
-                                        },
-                                        onCreateGroupAndMove: () =>
-                                            _showCreateGroupDialog(
-                                              context,
-                                              ref,
-                                              moveSessionId: session.id,
-                                            ),
-                                      ),
-                                  ],
-                                ]),
-                              ),
-                            ),
-                        ],
-                      ),
-              ),
-              if (!searchOpen) ...[
-                Divider(height: 1, color: AppColors.of(context).border),
-                AccountPill(
-                  collapsed: effectivelyCollapsed,
-                  closeDrawerFirst: isDrawer,
-                ),
-                const SizedBox(height: 8),
-              ],
-            ],
+                                  ),
+                              ],
+                            ]),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
-        ),
+          if (!searchOpen) ...[
+            Divider(height: 1, color: AppColors.of(context).border),
+            AccountPill(
+              collapsed: chromeCollapsed,
+              closeDrawerFirst: isDrawer,
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+      );
+    }
+
+    return Material(
+      color: AppColors.of(context).sidebarBg,
+      child: SafeArea(
+        child: isDrawer
+            ? buildBody(false)
+            : _SidebarSlideShell(
+                collapsed: effectivelyCollapsed,
+                builder: buildBody,
+              ),
       ),
     );
   }
@@ -1284,3 +1289,110 @@ class _SessionMenuValue {
 }
 
 enum _GroupAction { newChat, rename, delete }
+
+/// Gently slides sidebar width; keeps expanded chrome clipped until near the end.
+class _SidebarSlideShell extends StatefulWidget {
+  const _SidebarSlideShell({
+    required this.collapsed,
+    required this.builder,
+  });
+
+  final bool collapsed;
+  final Widget Function(bool chromeCollapsed) builder;
+
+  @override
+  State<_SidebarSlideShell> createState() => _SidebarSlideShellState();
+}
+
+class _SidebarSlideShellState extends State<_SidebarSlideShell>
+    with SingleTickerProviderStateMixin {
+  static const _duration = Duration(milliseconds: 480);
+  static const _curve = Curves.easeInOutCubic;
+  /// Switch to icon-rail chrome only after most of the slide has played.
+  static const _chromeCollapseAt = 0.84;
+
+  late final AnimationController _controller;
+  late final Animation<double> _width;
+  late bool _chromeCollapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    _chromeCollapsed = widget.collapsed;
+    _controller = AnimationController(
+      vsync: this,
+      duration: _duration,
+      value: widget.collapsed ? 1 : 0,
+    );
+    _width = Tween<double>(
+      begin: AppConstants.sidebarWidth,
+      end: AppConstants.sidebarCollapsedWidth,
+    ).animate(CurvedAnimation(parent: _controller, curve: _curve));
+    _controller.addListener(_syncChrome);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarSlideShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.collapsed == oldWidget.collapsed) return;
+    if (widget.collapsed) {
+      _controller.forward();
+    } else {
+      // Reveal expanded chrome first so content can slide into view.
+      if (_chromeCollapsed) {
+        setState(() => _chromeCollapsed = false);
+      }
+      _controller.reverse();
+    }
+  }
+
+  void _syncChrome() {
+    final next = widget.collapsed && _controller.value >= _chromeCollapseAt;
+    if (next != _chromeCollapsed) {
+      setState(() => _chromeCollapsed = next);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncChrome);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final contentWidth = _chromeCollapsed
+        ? AppConstants.sidebarCollapsedWidth
+        : AppConstants.sidebarWidth;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return AnimatedBuilder(
+          animation: _width,
+          builder: (context, child) {
+            return SizedBox(
+              width: _width.value,
+              height: constraints.maxHeight,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: contentWidth,
+                  maxWidth: contentWidth,
+                  minHeight: constraints.maxHeight,
+                  maxHeight: constraints.maxHeight,
+                  child: SizedBox(
+                    width: contentWidth,
+                    height: constraints.maxHeight,
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+          child: widget.builder(_chromeCollapsed),
+        );
+      },
+    );
+  }
+}
